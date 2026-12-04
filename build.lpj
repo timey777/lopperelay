@@ -1,0 +1,18 @@
+# ─────────────────────────────────────────────────────────────────
+# lopperelay — 解决方案（loppe-cli build . Debug）
+#
+# 本文件只负责把项目串起来；工程本体（源码 / 界面 / 引擎包）在下面各子目录里，
+# 每份 build.lpj 才是编译依据。再加一个项目：IDE 左栏右键本解决方案 →
+# 新建项目，或在下面追加一行 addsub "<目录>"。
+#
+# 引擎包 / 文档 / AGENTS.md 都只留根上这一份（thirdparty/、docs/、AGENTS.md）。
+# lopperelay-core 是 lopperelay-desktop 的依赖，由它自己 addsub ../lopperelay-core 引入
+# （lopperelay-android 直接把 core 源码编进 APK，不依赖 .a），所以这里不重复列。
+# ─────────────────────────────────────────────────────────────────
+
+minimum_required 0.1
+
+project lopperelay
+
+addsub "lopperelay-desktop"
+addsub "lopperelay-android"

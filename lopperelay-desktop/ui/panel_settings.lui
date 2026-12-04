@@ -1,0 +1,88 @@
+/* 设置弹窗（独立 .lui，编辑器 panel_*.lui 同款做法）：
+   自带 @style/@layout（挂载后属于自己的样式作用域，不依赖 main.lui）；
+   根节点 overlay:true + anchor:center —— 居中卡片，不参与主界面布局；
+   平时 .none 隐藏，宿主挂载后靠 addClass/removeClass("none") 开关。
+
+   可拖动：把手 = 顶栏 dlg 卡片的 head 块（MainScene::EnableDialogDragging 接线）。
+   ⚠ 卡片的 padding 必须挪进 head/body 自己身上：留在卡片上时那圈留白属于卡片盒子、
+   不属于任何子节点 → 按上去命中卡片、路径上没有把手 → 拖动死区（见 dialog_drag.h）。 */
+
+@style {
+    .dlg-pop    { overlay:true; anchor:center; width:440px; background-color:#ffffff;
+                  border-width:1px; border-color:#e2e9ef; border-radius:14px; }
+    .dlg-head   { width:100%; padding-left:22px; padding-right:22px; padding-top:20px;
+                  padding-bottom:2px; }
+    .dlg-body   { width:100%; padding-left:22px; padding-right:22px; padding-bottom:20px; }
+    .dlg-title  { font-size:16px; font-weight:bold; color:#1a1c1f; }
+    .dlg-sub    { font-size:11px; color:#858d94; margin-top:5px; }
+    .dlg-close  { width:26px; height:26px; border-radius:7px;
+                  font-size:18px; color:#858d94; }
+    .dlg-close:hover { background-color:#eef3f7; }
+    .dlg-sec    { font-size:11px; font-weight:bold; color:#626970;
+                  margin-top:16px; margin-bottom:7px; }
+    .dlg-input  { width:100%; height:32px; font-size:12px; margin-top:6px;
+                  border-width:1px; border-color:#d7dfe6; border-radius:7px;
+                  padding-left:9px; padding-right:9px; }
+    .dlg-err    { font-size:11px; color:#b4553f; margin-top:6px; }
+    .dlg-btn    { height:32px; border-radius:8px; padding-left:14px; padding-right:14px;
+                  margin-left:8px; }
+    .dlg-btn-primary { background-color:#287ab4; }
+    .dlg-btn-ghost  { background-color:#eef3f7; }
+    .dlg-btn:hover  { opacity:0.88; }
+    .dlg-btn-t  { font-size:12px; color:#ffffff; }
+    .dlg-btn-t-dark { font-size:12px; color:#494e53; }
+    .dlg-row    { width:100%; }
+    /* 组胶囊：宽随内容，多个一行排不下自动换行（容器 gap 负责间距） */
+    .dlg-group-row { border-radius:16px; padding-left:12px; padding-right:6px;
+                     padding-top:6px; padding-bottom:6px;
+                     background-color:#eef3f7; }
+    .dlg-group-meta { font-size:10px; color:#949ca4; }
+    .dlg-del    { width:22px; height:22px; border-radius:11px; font-size:14px;
+                  color:#858d94; }
+    .dlg-del:hover { background-color:#dfe6ec; color:#494e53; }
+    .dlg-group-list { width:100%; }
+}
+
+@layout {
+    .dlg-pop    { display:flex; flex-direction:column; }
+    .dlg-head   { display:flex; flex-direction:column; }
+    .dlg-body   { display:flex; flex-direction:column; }
+    .fill       { flex-grow:1; flex-shrink:1; }
+    .dlg-row    { display:flex; flex-direction:row; align-items:center; }
+    .dlg-close  { display:flex; align-items:center; justify-content:center; }
+    .dlg-btn    { display:flex; flex-direction:row; align-items:center; justify-content:center; }
+    .dlg-group-row { display:flex; flex-direction:row; align-items:center; }
+    .dlg-del    { display:flex; align-items:center; justify-content:center; }
+    .dlg-group-list { display:flex; flex-direction:row; align-items:center;
+                      flex-wrap:wrap; gap:6px; }
+    .none       { display:none; }
+}
+
+panel(id="dlg-settings", class="dlg-pop none") {
+    panel(id="set-head", class="dlg-head") {
+        panel(class="dlg-row") {
+            text(class="dlg-title", value="设置"),
+            panel(class="fill"),
+            panel(id="set-close", class="dlg-close") { text(value="×") }
+        }
+    },
+    panel(class="dlg-body") {
+        text(class="dlg-sub", value="设备名 · 组 · 收件目录"),
+        text(class="dlg-sec", value="这台设备的名字"),
+        input(id="set-name", class="dlg-input", placeholder="设备名"),
+        panel(id="set-name-apply", class="dlg-btn dlg-btn-ghost") {
+            text(class="dlg-btn-t-dark", value="改名")
+        },
+        text(class="dlg-sec", value="组（最多 3 个，共享组需确认，自建组免确认）"),
+        panel(id="set-groups", class="dlg-group-list") {},
+        input(id="set-group-name", class="dlg-input", placeholder="组名（可留空）"),
+        input(id="set-group-pw", class="dlg-input", type="password", placeholder="密码（至少 10 位）"),
+        text(id="set-group-err", class="dlg-err", value=""),
+        panel(class="dlg-row") {
+            panel(class="fill"),
+            panel(id="set-group-add", class="dlg-btn dlg-btn-primary") {
+                text(class="dlg-btn-t", value="添加组")
+            }
+        }
+    }
+}

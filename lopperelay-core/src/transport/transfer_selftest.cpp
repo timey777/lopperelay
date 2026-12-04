@@ -1,0 +1,358 @@
+#include "transport/transfer_selftest.h"
+
+#include <chrono>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "link/peer_session.h"
+#include "transport/clipboard_sync.h"
+#include "transport/file_receiver.h"
+#include "format/transfer_rows.h"
+#include "transport/transfer_service.h"
+#include "transport/wire.h"
+#include "util/path.h"
+
+namespace fs = std::filesystem;
+
+namespace lopperelay {
+namespace transport {
+namespace {
+
+bool Fail(std::string* report, const std::string& message)
+{
+    if (report) *report = "传输自检：" + message;
+    return false;
+}
+
+bool TestWire(std::string* report)
+{
+    FileOffer offer;
+    offer.id = "j0001";
+    offer.name = "报告 final.pdf";
+    offer.size = 1234567;
+
+    std::string message;
+    if (!EncodeOffer(offer, &message)) return Fail(report, "Offer 编不出来");
+    FileOffer back;
+    if (!DecodeOffer(message, &back)) return Fail(report, "Offer 解不回来");
+    if (back.id != offer.id || back.name != offer.name || back.size != offer.size) {
+        return Fail(report, "Offer 过一趟变了");
+    }
+
+    const std::string chunk = std::string("hello\0world", 11);  // 故意带 0 字节
+    if (!EncodeData("j0001", 65536, chunk.data(), chunk.size(), &message)) {
+        return Fail(report, "Data 编不出来");
+    }
+    std::string id, data;
+    std::uint64_t offset = 0;
+    if (!DecodeData(message, &id, &offset, &data)) return Fail(report, "Data 解不回来");
+    if (id != "j0001" || offset != 65536 || data != chunk) return Fail(report, "Data 过一趟变了");
+
+    std::uint8_t digest[32];
+    for (int i = 0; i < 32; ++i) digest[i] = static_cast<std::uint8_t>(i * 7);
+    if (!EncodeEnd("j0001", digest, &message)) return Fail(report, "End 编不出来");
+    std::string endId;
+    std::uint8_t endDigest[32] = {0};
+    if (!DecodeEnd(message, &endId, endDigest)) return Fail(report, "End 解不回来");
+    for (int i = 0; i < 32; ++i) {
+        if (endDigest[i] != digest[i]) return Fail(report, "End 的摘要过一趟变了");
+    }
+
+    // Request 与 Offer 负载相同但类型不同：两边都要能解，且不能被当成对方
+    if (!EncodeRequest(offer, &message)) return Fail(report, "Request 编不出来");
+    FileOffer reqBack;
+    if (!DecodeRequest(message, &reqBack)) return Fail(report, "Request 解不回来");
+    if (DecodeOffer(message, &reqBack)) return Fail(report, "Request 被当成了 Offer");
+    if (reqBack.id != offer.id || reqBack.name != offer.name || reqBack.size != offer.size) {
+        return Fail(report, "Request 过一趟变了");
+    }
+
+    if (!EncodePermit("j0001", false, "暂时不方便", &message)) return Fail(report, "Permit 编不出来");
+    std::string permitId, permitReason;
+    bool permitOk = true;
+    if (!DecodePermit(message, &permitId, &permitOk, &permitReason)) {
+        return Fail(report, "Permit 解不回来");
+    }
+    if (permitOk || permitReason != "暂时不方便" || permitId != "j0001") {
+        return Fail(report, "Permit 的拒绝原因丢了");
+    }
+
+    if (!EncodeAck("j0001", false, "磁盘满", &message)) return Fail(report, "Ack 编不出来");
+    std::string ackId, reason;
+    bool ok = true;
+    if (!DecodeAck(message, &ackId, &ok, &reason)) return Fail(report, "Ack 解不回来");
+    if (ok || reason != "磁盘满") return Fail(report, "Ack 的失败原因丢了");
+
+    ClipMessage clip;
+    clip.kind = ClipKind::Link;
+    clip.text = "https://example.com/a?b=1";
+    if (!EncodeClip(clip, &message)) return Fail(report, "Clip 编不出来");
+    ClipMessage clipBack;
+    if (!DecodeClip(message, &clipBack)) return Fail(report, "Clip 解不回来");
+    if (clipBack.kind != ClipKind::Link || clipBack.text != clip.text) {
+        return Fail(report, "Clip 过一趟变了");
+    }
+    return true;
+}
+
+bool TestSafeFileName(std::string* report)
+{
+    // 目标不是"变成某个好看的字符串"，而是"绝不能带路径分隔符、不能以点开头"
+    const std::string escaped = SafeFileName("../../etc/passwd");
+    if (escaped.find('/') != std::string::npos || escaped.find('\\') != std::string::npos) {
+        return Fail(report, "路径分隔符没削掉：" + escaped);
+    }
+    if (!escaped.empty() && escaped[0] == '.') {
+        return Fail(report, "处理完还是以点开头：" + escaped);
+    }
+    // 注意：不要求消掉所有的点。"/" 被换成下划线之后，".." 已经只是一串普通字符，
+    // 它不再有任何"上一级目录"的含义 —— 真正的危险是分隔符，不是点。
+    if (SafeFileName("a/b\\c:d.txt") != "a_b_c_d.txt") {
+        return Fail(report, "非法字符没替换：" + SafeFileName("a/b\\c:d.txt"));
+    }
+    if (SafeFileName("..").empty()) return Fail(report, "全点名字没兜底");
+    if (SafeFileName("").empty()) return Fail(report, "空名字没兜底");
+    return true;
+}
+
+std::string MakeTempDir(const char* tag)
+{
+    const fs::path base = fs::temp_directory_path() / "lopperelay-selftest";
+    std::error_code ec;
+    fs::create_directories(base, ec);
+    const fs::path dir = base / (std::string(tag) + "-" + std::to_string(TransferJob::nowMs()));
+    fs::create_directories(dir, ec);
+    return util::PathToUtf8(dir);
+}
+
+bool WritePatternFile(const std::string& path, std::size_t bytes)
+{
+    std::ofstream out(path, std::ios::binary);
+    if (!out) return false;
+    // 有规律的字节：出问题时能一眼看出错在第几块
+    std::vector<char> buffer(1024);
+    for (std::size_t written = 0; written < bytes;) {
+        const std::size_t take = (bytes - written < buffer.size()) ? (bytes - written) : buffer.size();
+        for (std::size_t i = 0; i < take; ++i) {
+            buffer[i] = static_cast<char>((written + i) * 31 % 251);
+        }
+        out.write(buffer.data(), static_cast<std::streamsize>(take));
+        written += take;
+    }
+    return out.good();
+}
+
+// 真正的端到端：两个 TransferService + 一对内存会话，
+// 走完 排队 → 分块发送 → 收端落盘 → 校验 → 回执 → 双方都标 Done
+bool TestEndToEnd(std::string* report)
+{
+    const std::string outDir = MakeTempDir("out");
+    const std::string inDir = MakeTempDir("in");
+    const std::string source = util::PathToUtf8(util::PathFromUtf8(outDir) / "payload.bin");
+    const std::size_t size = 300u * 1024u + 7u;  // 不是 64 KiB 的整数倍，专挑边界
+    if (!WritePatternFile(source, size)) return Fail(report, "造测试文件失败");
+
+    link::PeerCard cardA;
+    cardA.id = "id-a";
+    cardA.name = "笔记本";
+    cardA.tag = "TAG";
+    link::PeerCard cardB;
+    cardB.id = "id-b";
+    cardB.name = "我的手机";
+    cardB.tag = "TAG";
+
+    std::shared_ptr<link::SessionChannel> sessionB;
+    std::shared_ptr<link::IPeerSession> sessionA =
+        link::MakeMemorySessionPair(cardB, cardA, &sessionB);
+
+    TransferService sender;
+    TransferService::Config senderConfig;
+    senderConfig.inboxDir = outDir;
+    sender.Configure(senderConfig);
+
+    TransferService receiver;
+    TransferService::Config receiverConfig;
+    receiverConfig.inboxDir = inDir;
+    receiver.Configure(receiverConfig);
+
+    sender.AttachSessionForTest(sessionA);
+    receiver.AttachSessionForTest(sessionB);
+
+    const std::string jobId = sender.Enqueue(source, "id-b", "我的手机");
+    if (jobId.empty()) return Fail(report, "入队失败");
+
+    // 等两边都到终态（最多 8 秒）
+    const long long deadline = TransferJob::nowMs() + 8000;
+    bool senderDone = false;
+    bool receiverDone = false;
+    while (TransferJob::nowMs() < deadline) {
+        for (const TransferJob& job : sender.jobs()) {
+            if (job.id == jobId && job.state == TransferState::Done) senderDone = true;
+        }
+        for (const TransferJob& job : receiver.jobs()) {
+            if (job.id == jobId && job.state == TransferState::Done) receiverDone = true;
+        }
+        if (senderDone && receiverDone) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+
+    if (!senderDone || !receiverDone) {
+        std::string detail;
+        for (const TransferJob& job : sender.jobs()) {
+            detail += " [发" + job.fileName + ":" + std::to_string(job.percent()) + "%]";
+        }
+        for (const TransferJob& job : receiver.jobs()) {
+            detail += " [收" + job.fileName + ":" + std::to_string(job.percent()) + "%]";
+        }
+        return Fail(report, "端到端没完成（发=" + std::to_string(senderDone) +
+                                " 收=" + std::to_string(receiverDone) + "）" + detail);
+    }
+
+    // 落盘位置和内容
+    std::string received;
+    for (const TransferJob& job : receiver.jobs()) {
+        if (job.id == jobId) received = job.path;
+    }
+    if (received.empty()) return Fail(report, "收端没有给出落盘路径");
+
+    std::ifstream a(source, std::ios::binary);
+    std::ifstream b(received, std::ios::binary);
+    if (!b) return Fail(report, "收件箱里没有文件：" + received);
+    const std::string contentA((std::istreambuf_iterator<char>(a)), std::istreambuf_iterator<char>());
+    const std::string contentB((std::istreambuf_iterator<char>(b)), std::istreambuf_iterator<char>());
+    if (contentA != contentB) return Fail(report, "收到的字节和源文件不一致");
+
+    // 收件箱里不能留下临时文件
+    for (const auto& entry : fs::directory_iterator(inDir)) {
+        const std::string name = entry.path().filename().string();
+        if (name.size() > 5 && name.compare(name.size() - 5, 5, ".part") == 0) {
+            return Fail(report, "收件箱里遗留了临时文件：" + name);
+        }
+    }
+    return true;
+}
+
+// 校验和不一致必须被拒，而且文件不能以正名留在收件箱
+bool TestDigestMismatch(std::string* report)
+{
+    const std::string inDir = MakeTempDir("bad");
+    FileReceiver receiver(inDir);
+
+    FileOffer offer;
+    offer.id = "jbad";
+    offer.name = "broken.bin";
+    offer.size = 5;
+    std::string reason;
+    if (!receiver.Begin(offer, &reason)) return Fail(report, "Begin 失败：" + reason);
+    if (!receiver.Write("jbad", 0, "hello", 5, &reason)) return Fail(report, "Write 失败：" + reason);
+
+    std::uint8_t wrong[32];
+    for (int i = 0; i < 32; ++i) wrong[i] = 0xAB;
+    std::string finalPath;
+    if (receiver.Finish("jbad", wrong, &finalPath, &reason)) {
+        return Fail(report, "摘要不对却被当成功收了");
+    }
+    if (fs::exists(util::PathFromUtf8(inDir) / "broken.bin")) {
+        return Fail(report, "校验失败的文件还是以正名落盘了");
+    }
+    return true;
+}
+
+// 偏移不连续必须当场拒绝（不能"跳过这段继续写"）
+bool TestDiscontinuousOffset(std::string* report)
+{
+    const std::string inDir = MakeTempDir("hole");
+    FileReceiver receiver(inDir);
+
+    FileOffer offer;
+    offer.id = "jhole";
+    offer.name = "hole.bin";
+    offer.size = 100;
+    std::string reason;
+    if (!receiver.Begin(offer, &reason)) return Fail(report, "Begin 失败");
+    if (!receiver.Write("jhole", 0, "0123456789", 10, &reason)) return Fail(report, "首块写失败");
+    if (receiver.Write("jhole", 50, "xxxxx", 5, &reason)) {
+        return Fail(report, "中间缺了 40 字节却接受了");
+    }
+    receiver.Abort("jhole");
+    return true;
+}
+
+bool TestClipKind(std::string* report)
+{
+    if (ClassifyText("https://a.b/c") != ClipKind::Link) return Fail(report, "https 没认成链接");
+    if (ClassifyText("http://a.b") != ClipKind::Link) return Fail(report, "http 没认成链接");
+    if (ClassifyText("看看这个 https://a.b") != ClipKind::Text) {
+        return Fail(report, "不以 http 开头的被误判成链接");
+    }
+    return true;
+}
+
+// 统一动态流的归属与筛选：文件任务和剪贴板条目都要进流、类别筛选要筛对人。
+// 这条错了界面上会"记录该出现的没出现/不该出现的出现"，非常难自查，所以钉死在这里。
+bool TestRowRouting(std::string* report)
+{
+    transport::TransferJob file;
+    file.id = "j1";
+    file.dir = transport::TransferDir::Outgoing;
+    file.state = transport::TransferState::Sending;
+    file.fileName = "a.bin";
+    file.size = 100;
+    file.done = 40;
+    file.startedMs = 2000;
+
+    transport::ClipEntry text;
+    text.kind = ClipKind::Text;
+    text.fromName = "pc";
+    text.text = "hello";
+    text.timeSec = 5;
+
+    const std::vector<transport::TransferJob> oneFile{file};
+    const std::vector<transport::ClipEntry> oneText{text};
+
+    // 全部：两类都在
+    if (BuildUnifiedStreamDsl(oneFile, oneText, StreamFilter::All).empty())
+        return Fail(report, "统一流没画任何条目");
+    // 只筛文件：文本条目不在，文件条目在
+    const std::string filesOnly =
+        BuildUnifiedStreamDsl(oneFile, oneText, StreamFilter::File);
+    if (filesOnly.empty()) return Fail(report, "文件任务没进统一流");
+    if (filesOnly.find("hello") != std::string::npos)
+        return Fail(report, "文本条目漏进了文件筛选");
+    // 只筛文本：文件条目不在，文本条目在
+    const std::string textOnly =
+        BuildUnifiedStreamDsl(oneFile, oneText, StreamFilter::Text);
+    if (textOnly.empty()) return Fail(report, "文本条目没进统一流");
+    if (textOnly.find("a.bin") != std::string::npos)
+        return Fail(report, "文件任务漏进了文本筛选");
+    // 取消的任务不占位：全部筛选下输出和"只有文本"一模一样
+    transport::TransferJob canceled = file;
+    canceled.id = "j3";
+    canceled.fileName = "cancel.bin";
+    canceled.state = transport::TransferState::Canceled;
+    const std::string mixed =
+        BuildUnifiedStreamDsl({canceled}, oneText, StreamFilter::All);
+    if (mixed != textOnly) return Fail(report, "取消的任务占了位");
+    return true;
+}
+
+}  // namespace
+
+bool RunTransferSelfTest(std::string* report)
+{
+    if (!TestWire(report)) return false;
+    if (!TestSafeFileName(report)) return false;
+    if (!TestDigestMismatch(report)) return false;
+    if (!TestDiscontinuousOffset(report)) return false;
+    if (!TestClipKind(report)) return false;
+    if (!TestRowRouting(report)) return false;
+    if (!TestEndToEnd(report)) return false;
+    return true;
+}
+
+}  // namespace transport
+}  // namespace lopperelay

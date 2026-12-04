@@ -1,0 +1,9 @@
+// template/installer/resources.rc — 安装器 exe 的 Windows 资源
+//
+// ① 进程代码页设成 UTF-8：安装目标目录可能是中文，而安装器/卸载器要走 A 版 API
+//    摸文件、写快捷方式。manifest 随模板一起分发（thirdparty/manifest/）。
+// ② 图标不写死在这里：setup 会把 install.cfg 里 setup.icon= 指的 .ico 拷成工程根的
+//    setup_icon.ico，并重写 setup_icon.rc（一行 ICON，或者一段注释）。同一份模板
+//    编给任何产品用，换图标只改配置；卸载器与安装器同字节，图标一并带上。
+1 24 "thirdparty/manifest/loppe-utf8.manifest"
+#include "setup_icon.rc"

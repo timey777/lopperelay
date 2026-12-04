@@ -1,0 +1,482 @@
+#include "scene/main_scene.h"
+
+#include <android/log.h>
+
+#include <chrono>
+#include <exception>
+#include <filesystem>
+#include <functional>
+#include <string>
+
+#include "loppe.h"
+#include "platform/android_platform.h"  // LoadAndroidAssetText
+#include "ui/dialog_drag.h"
+
+namespace app {
+namespace {
+
+constexpr const char* kLogTag = "LoppeAppScene";
+
+// 长按阈值与引擎文本选区同一档（450ms）；手指挪出 12dp 就当"在滚列表"，不算长按
+constexpr long long kLongPressMs = 450;
+constexpr float     kLongPressSlop = 12.0f;
+
+long long NowMs()
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+}  // namespace
+
+bool MainScene::setup()
+{
+    if (!getDocumentRuntime()) {
+        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "DocumentRuntime is not ready");
+        return false;
+    }
+
+    const std::string source = LoadAndroidAssetText(uiAssetPath);
+    if (source.empty()) {
+        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "asset empty or missing: %s",
+                            uiAssetPath.c_str());
+        return false;
+    }
+
+    try {
+        loppe::LoppeParser parser;
+        auto ast = parser.parse(source).root();
+        if (!ast) {
+            __android_log_print(ANDROID_LOG_ERROR, kLogTag, "Parser returned empty AST");
+            return false;
+        }
+        getDocumentRuntime()->notifyASTUpdated(ast);
+    } catch (const std::exception& ex) {
+        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "DSL parse failed: %s", ex.what());
+        return false;
+    }
+
+    // 收包线程不碰控件：列表改动一律经 UiDispatcher 回到 UI 线程
+    groups_.SetUiPost([](std::function<void()> task) {
+        loppe::UiDispatcher::instance().post(std::move(task));
+    });
+    groups_.SetOnDevicesChanged([this] {
+        loppe::UiDispatcher::instance().post([this] { Refresh(); });
+    });
+    groups_.SetOnGroupListChanged([this] {
+        loppe::UiDispatcher::instance().post([this] { RebuildSettings(); });
+    });
+    // 共享组收到文件请求 → 回 UI 线程弹确认框
+    groups_.SetOnRequest([this](const lopperelay::IncomingRequest& req) {
+        loppe::UiDispatcher::instance().post([this, req] { ShowIncoming(req); });
+    });
+
+    // 收件根目录：外部私有目录下按组分目录（默认组落在 files/Loppelay/共享）
+    const std::string baseInbox = filesDir.empty() ? std::string("Loppelay") : filesDir + "/Loppelay";
+    std::string err;
+    // 配置写在 filesDir 本身（和 Loppelay/ 收件目录并列）：收件目录整块交给系统"文件"，
+    // 用户在那儿看到的应该只有收到的文件，不该有 groups.cfg / device.cfg。
+    if (!groups_.InitDefault(std::string(), baseInbox, &err, false, filesDir)) {
+        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "InitDefault failed: %s", err.c_str());
+    }
+    deviceName_ = groups_.deviceName();
+
+    return true;
+}
+
+void MainScene::onControlsSynced(loppe::ResolvedNode* subtreeRoot)
+{
+    (void)subtreeRoot;
+    // 两个独立弹窗先挂进 #root（控件 id 有了，下面的绑定和刷新才找得到人）
+    MountPage("ui/panel_settings.lui", &pageSettingsView_);
+    MountPage("ui/panel_incoming.lui", &pageIncomingView_);
+    // 弹窗顶栏可拖（编辑器同款）；顶栏里的关闭按钮要排除，否则被拖动接管点不动
+    loppe::app::EnableDialogDrag(this, "dlg-settings", "set-head");
+    loppe::app::BlockDialogDrag(this, "set-close");
+    loppe::app::EnableDialogDrag(this, "dlg-incoming", "incoming-head");
+    BindActions();
+    Refresh();
+}
+
+// 独立页面 .lui：自带 @style/@layout（编辑器 panel_*.lui 同款做法），根节点
+// overlay:true 铺满整窗、默认 .none 隐藏；开合靠 addClass/removeClass("none")。
+bool MainScene::MountPage(const char* asset, loppe::ElementView* out)
+{
+    if (out->valid()) return true;
+    const std::string source = LoadAndroidAssetText(asset);
+    if (source.empty()) {
+        __android_log_print(ANDROID_LOG_WARN, kLogTag, "page asset missing: %s", asset);
+        return false;
+    }
+    try {
+        loppe::LoppeParser parser;
+        const loppe::AstSnippet snippet = parser.parse(source);
+        if (!snippet.hasContent()) {
+            __android_log_print(ANDROID_LOG_WARN, kLogTag, "page parsed empty: %s", asset);
+            return false;
+        }
+        // ruleScope=Global：弹窗样式注册为文档全局，二次 spawn 的组胶囊行才能吃到规则
+        *out = loppe::ComponentInstantiator::SpawnElementViewUnderId(
+            this, "root", snippet, getDocumentRuntime(), -1,
+            loppe::ResolvedRuleScope::Global);
+    } catch (const std::exception& ex) {
+        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "page parse failed %s: %s",
+                            asset, ex.what());
+        return false;
+    }
+    if (!out->valid()) {
+        __android_log_print(ANDROID_LOG_WARN, kLogTag, "page mount failed: %s", asset);
+        return false;
+    }
+    return true;
+}
+
+void MainScene::BindActions()
+{
+    onClick("#btn-settings", [this](loppe::UIEventSystem::UIEvent&) { ShowSettings(); });
+    onClick("#set-close", [this](loppe::UIEventSystem::UIEvent&) { HideSettings(); });
+    onClick("#set-group-add", [this](loppe::UIEventSystem::UIEvent&) {
+        auto* mgr = getControlManager();
+        if (!mgr) return;
+        auto nameCtrl = mgr->findControlById("set-group-name");
+        auto pwCtrl = mgr->findControlById("set-group-pw");
+        if (!nameCtrl || !pwCtrl) return;
+        auto* nameInput = dynamic_cast<loppe::Input*>(nameCtrl.get());
+        auto* pwInput = dynamic_cast<loppe::Input*>(pwCtrl.get());
+        if (!nameInput || !pwInput) return;
+        std::string err;
+        const std::string base = filesDir.empty() ? std::string("Loppelay") : filesDir + "/Loppelay";
+        if (!groups_.AddGroup(nameInput->getValue(), pwInput->getValue(), base, &err)) {
+            // 失败原因必须上屏：只写 logcat 用户会以为按钮没反应
+            SetTextById("set-group-err", err.empty() ? "添加失败" : err);
+            __android_log_print(ANDROID_LOG_WARN, kLogTag, "AddGroup failed: %s", err.c_str());
+        } else {
+            SetTextById("set-group-err", "");
+            pwInput->setValue("");
+            nameInput->setValue("");
+        }
+        RebuildSettings();
+    });
+
+    onClick("#incoming-no", [this](loppe::UIEventSystem::UIEvent&) {
+        groups_.AnswerRequest(incoming_.groupId, incoming_.peerId, incoming_.offer.id,
+                              false, "对方拒绝了文件");
+        HideIncoming();
+    });
+    onClick("#incoming-yes", [this](loppe::UIEventSystem::UIEvent&) {
+        groups_.AnswerRequest(incoming_.groupId, incoming_.peerId, incoming_.offer.id,
+                              true, std::string());
+        HideIncoming();
+    });
+
+    // 管理态开关：平时是"管理"，打开后每行露出"删"、按钮变"完成"
+    onClick("#btn-manage", [this](loppe::UIEventSystem::UIEvent&) {
+        SetManageMode(!manageMode_);
+    });
+
+    // 交出去：共享目录整块给系统"文件"。拷贝/安装/发给别的应用都在那边做，
+    // 应用里只留"收进来的东西在哪儿"，不重复造一个文件管理器。
+    onClick("#btn-open-dir", [this](loppe::UIEventSystem::UIEvent&) {
+        if (auto* svc = groups_.defaultService()) OpenFolderWithSystem(svc->inboxDir());
+    });
+}
+
+void MainScene::Refresh()
+{
+    loppe::ControlManager* manager = getControlManager();
+    if (manager == nullptr) return;
+    if (!manager->findControlById("device-rows")) return;
+
+    RebuildRows();
+    RebuildStream();
+    RebuildFiles();
+    if (auto* svc = groups_.defaultService()) {
+        if (svc->signedIn()) {
+            SetTextById("lb-identity", "身份 " + svc->identity().fingerprint());
+        }
+    }
+}
+
+// 附近设备：只列"已认证"的节点（verifiedPeers），所以发现到 ≠ 立刻能显示——
+// 认证是 TCP 握手之后才完成的，那时发现列表早已稳定、不会再回调一次。
+// 因此这里也走"签名比对 + 每帧节流调用"，不然列表会永远停在上一次的旧内容。
+void MainScene::RebuildRows()
+{
+    const auto targets = groups_.sendTargets();
+    const std::string dsl = lopperelay::BuildTargetRowsDsl(targets);
+    if (dsl == lastRowsDsl_ && (dsl.empty() || rowsView_.valid())) return;
+    lastRowsDsl_ = dsl;
+
+    rowsView_.remove();
+    rowsView_ = loppe::ElementView();
+
+    if (dsl.empty()) return;
+
+    loppe::LoppeParser parser;
+    const loppe::AstSnippet snippet = parser.parse(dsl);
+    if (!snippet.hasContent()) {
+        __android_log_print(ANDROID_LOG_ERROR, kLogTag, "device rows DSL parsed to nothing");
+        return;
+    }
+    rowsView_ = loppe::ComponentInstantiator::SpawnElementViewUnderId(
+        this, "device-rows", snippet, getDocumentRuntime());
+}
+
+// 传输历史：和桌面右栏同一份内容（BuildUnifiedStreamDsl）——收到的、发出去的
+// 按时间混排，传输中带进度。手机上没有剪贴板同步，所以只有文件任务。
+// DSL 没变就不重挂：这个函数每 1.5 秒被 onFrame 调一次。
+void MainScene::RebuildStream()
+{
+    std::vector<lopperelay::transport::ClipEntry> entries;   // 安卓不参与剪贴板同步
+    const std::string body = lopperelay::BuildUnifiedStreamDsl(
+        groups_.allJobs(), entries, lopperelay::StreamFilter::All);
+    const std::string dsl = body.empty()
+        ? std::string("text(class=\"stream-empty\", value=\"还没有传输记录\")") : body;
+    if (dsl == lastStreamDsl_ && streamView_.valid()) return;
+    lastStreamDsl_ = dsl;
+
+    streamView_.remove();
+    streamView_ = loppe::ElementView();
+
+    loppe::LoppeParser parser;
+    const loppe::AstSnippet snippet = parser.parse(dsl);
+    if (!snippet.hasContent()) return;
+    streamView_ = loppe::ComponentInstantiator::SpawnElementViewUnderId(
+        this, "list-clip", snippet, getDocumentRuntime());
+}
+
+
+// 共享目录浏览：只列默认共享组的收件目录（自建组的收件是各自的，不在这里露面），
+// 从别的设备收下来的东西就落这一层——管理（删）也只管这里，才不会越堆越多。
+// 每一行：单击打开；管理模式下行尾露一个"删"；按住 450ms 进管理。
+// DSL 没变就不重挂：这个函数会被 onFrame 每秒半调一次。
+void MainScene::RebuildFiles()
+{
+    std::string dir;
+    if (auto* svc = groups_.defaultService()) dir = svc->inboxDir();
+
+    const std::string dsl = lopperelay::BuildInboxFilesDsl(dir, &inboxPaths_, true);
+    // 目录空时 dsl 也是空串：同样算"没变"，否则每 1.5 秒都白跑一趟 mount
+    if (dsl == lastFilesDsl_ && (dsl.empty() || filesView_.valid())) {
+        ApplyManageUi();   // 行没变，管理列的显隐还是要跟上
+        return;
+    }
+    lastFilesDsl_ = dsl;
+
+    filesView_.remove();
+    filesView_ = loppe::ElementView();
+
+    loppe::LoppeParser parser;
+    const loppe::AstSnippet snippet = dsl.empty() ? loppe::AstSnippet() : parser.parse(dsl);
+    if (snippet.hasContent()) {
+        filesView_ = loppe::ComponentInstantiator::SpawnElementViewUnderId(
+            this, "file-rows", snippet, getDocumentRuntime());
+
+        // 绑定要在挂载之后：行跟着块一起销毁重建，早绑的处理器会指向旧的控件
+        for (std::size_t i = 0; i < inboxPaths_.size(); ++i) {
+            const std::size_t index = i;
+            const std::string path = inboxPaths_[i];
+            const std::string rowId = "inbox-file-" + std::to_string(i);
+            onClick("#" + rowId, [this, index](loppe::UIEventSystem::UIEvent&) {
+                OnFileRowClick(index);
+            });
+            onClick("#inbox-del-" + std::to_string(i),
+                    [this, path](loppe::UIEventSystem::UIEvent& ev) {
+                // 按钮在行里面：别让这次点击冒泡到行上，否则"删"会顺带把文件打开
+                ev.stopPropagation = true;
+                // 删完会重挂列表：推到本次派发结束之后，别在派发中途把当前控件拆掉
+                loppe::UiDispatcher::instance().post([this, path] { DeleteInboxFile(path); });
+            });
+            BindMouseDown("#" + rowId,
+                          [this, index](loppe::UIEventSystem::UIEvent& ev) {
+                StartLongPress(static_cast<int>(index), ev.pointerId);
+            });
+        }
+    }
+    ApplyManageUi();
+}
+
+// 一行被单击：打开它。长按刚进管理态时抬手也会补一次 Click——那一下不能再打开文件。
+void MainScene::OnFileRowClick(std::size_t index)
+{
+    if (longPressFired_) {
+        longPressFired_ = false;
+        return;
+    }
+    OpenInboxFile(index);
+}
+
+// 按下即开始计时；判定在 onFrame 里（手还按着、没挪开、够 450ms 才算长按）
+void MainScene::StartLongPress(int index, int pointerId)
+{
+    if (index < 0 || static_cast<std::size_t>(index) >= inboxPaths_.size()) return;
+    longPressFired_ = false;   // 新的一次按下：上一轮的长按作废
+    pressIndex_ = index;
+    pressMs_ = NowMs();
+    const auto& slot = pointers().slot(pointerId);
+    pressX_ = slot.lastPoint.x.value;
+    pressY_ = slot.lastPoint.y.value;
+}
+
+void MainScene::onFrame()
+{
+    const long long now = NowMs();
+
+    // 目录兜底重扫：落盘的东西不一定伴随传输回调（别的通道拷进 sandbox 也算），
+    // 1.5 秒扫一次；DSL 没变时 RebuildFiles 自己会跳过，代价只有一次目录遍历。
+    // 手指按着行时不扫——重挂会把正要长按的那一行抽走。
+    if (pressIndex_ < 0 && now - lastScanMs_ >= 1500) {
+        lastScanMs_ = now;
+        RebuildRows();     // 认证完成没有回调，设备列表也要靠这个时钟补上
+        RebuildStream();   // 进度在跑的时候没有事件，历史要靠这个时钟往前推
+        RebuildFiles();
+    }
+
+    if (pressIndex_ < 0) return;
+    const auto& slot = pointers().slot(loppe::kPrimaryPointer);
+    if (!slot.down) {          // 已经抬手：是短按，交给 Click
+        pressIndex_ = -1;
+        return;
+    }
+
+    const float dx = slot.lastPoint.x.value - pressX_;
+    const float dy = slot.lastPoint.y.value - pressY_;
+    if (dx * dx + dy * dy > kLongPressSlop * kLongPressSlop) {
+        pressIndex_ = -1;      // 手在动 = 在滚列表
+        return;
+    }
+    if (NowMs() - pressMs_ < kLongPressMs) return;
+
+    pressIndex_ = -1;
+    longPressFired_ = true;    // 抬手那一下的 Click 不再打开文件
+    SetManageMode(true);       // 长按 = 直接进管理（和点右上"管理"等价）
+}
+
+// 管理态只控制显隐：标题、右上按钮、每行的"删"。不重挂列表——重挂会把手底下的行抽走。
+void MainScene::ApplyManageUi()
+{
+    SetTextById("file-title", manageMode_ ? "管理共享目录" : "共享目录");
+    SetTextById("btn-manage-t", manageMode_ ? "完成" : "管理");
+    for (std::size_t i = 0; i < inboxPaths_.size(); ++i) {
+        const std::string id = "inbox-del-" + std::to_string(i);
+        SetClassById(id.c_str(), "none", !manageMode_);   // .none = display:none，不占位
+    }
+}
+
+void MainScene::SetManageMode(bool on)
+{
+    if (manageMode_ == on) return;
+    manageMode_ = on;
+    ApplyManageUi();
+}
+
+// Replace 策略：重复绑定是幂等的，行每次重挂后重绑不会叠加
+void MainScene::BindMouseDown(const std::string& selector,
+                              loppe::UIEventSystem::EventCallback cb)
+{
+    loppe::UIEventSystem* events = getUIEventSystem();
+    if (events == nullptr) return;
+    events->bind(selector, loppe::UIEventSystem::UIEventType::MouseDown, std::move(cb));
+}
+
+void MainScene::OpenInboxFile(std::size_t index)
+{
+    if (index >= inboxPaths_.size()) return;
+    OpenFileWithSystem(inboxPaths_[index]);
+}
+
+// 手机上没有回收站 API：删了就是删了。删除入口只在"管理"模式下出现（平时行上只有"打开"）。
+// 按路径删而不是按行号：重挂之后行号会错位，路径才是身份。
+void MainScene::DeleteInboxFile(const std::string& path)
+{
+    if (path.empty()) return;
+    std::error_code ec;
+    std::filesystem::remove(lopperelay::util::PathFromUtf8(path), ec);
+    if (ec) return;   // 删不掉（被占用等）：原样留在列表里，下一轮重扫还会看到它
+    RebuildFiles();   // 行和绑定都按新目录重来
+}
+
+void MainScene::RebuildSettings()
+{
+    std::string rows;
+    std::vector<std::string> delIds;   // 与胶囊行顺序一致，供退出按钮绑定
+    for (const auto& g : groups_.groups()) {
+        if (!rows.empty()) rows += ',';
+        const std::string delId = "grp-del-" + std::to_string(delIds.size());
+        delIds.push_back(g.id);
+        rows += "panel(class=\"set-group-row\") {";
+        rows += " text(class=\"set-group-meta\", value=\"";
+        rows += g.shared ? "共享 " : "指纹 ";
+        rows += g.fingerprint + " · " + std::to_string(g.onlineCount) + " 在线\"),";
+        rows += " panel(id=\"" + delId + "\", class=\"set-group-del\") { text(value=\"×\") }";
+        rows += " }";
+    }
+    if (rows.empty()) rows = "text(class=\"set-group-meta\", value=\"还没有组\")";
+
+    loppe::LoppeParser parser;
+    const loppe::AstSnippet snippet = parser.parse(rows);
+    if (!snippet.hasContent()) return;
+    settingsGroupsView_.remove();
+    settingsGroupsView_ = loppe::ComponentInstantiator::SpawnElementViewUnderId(
+        this, "set-groups", snippet, getDocumentRuntime());
+
+    // 退出按钮在挂载后绑定；RemoveGroup 触发列表变化回调，设置页会自动重画
+    for (std::size_t i = 0; i < delIds.size(); ++i) {
+        const std::string groupId = delIds[i];
+        onClick("#grp-del-" + std::to_string(i),
+                [this, groupId](loppe::UIEventSystem::UIEvent&) {
+            groups_.RemoveGroup(groupId);
+        });
+    }
+}
+
+void MainScene::ShowSettings()
+{
+    SetClassById("dlg-settings", "none", false);
+    RebuildSettings();
+}
+
+void MainScene::HideSettings()
+{
+    SetClassById("dlg-settings", "none", true);
+}
+
+void MainScene::ShowIncoming(const lopperelay::IncomingRequest& req)
+{
+    incoming_ = req;
+    SetTextById("incoming-msg", req.peerName + " 想发给你：" +
+                lopperelay::util::PathToUtf8(req.offer.name) + "（" +
+                lopperelay::transport::FormatBytes(req.offer.size) + "）");
+    SetClassById("dlg-incoming", "none", false);
+}
+
+void MainScene::HideIncoming()
+{
+    SetClassById("dlg-incoming", "none", true);
+}
+
+void MainScene::SetTextById(const char* id, const std::string& value)
+{
+    loppe::ControlManager* manager = getControlManager();
+    if (!manager) return;
+    auto control = manager->findControlById(id);
+    if (!control) return;
+    if (auto* text = dynamic_cast<loppe::Text*>(control.get())) {
+        text->setText(value);
+    } else if (auto* input = dynamic_cast<loppe::Input*>(control.get())) {
+        input->setValue(value);
+    }
+}
+
+void MainScene::SetClassById(const char* id, const char* cls, bool on)
+{
+    loppe::ControlManager* manager = getControlManager();
+    if (!manager) return;
+    auto control = manager->findControlById(id);
+    if (!control) return;
+    if (on) control->addClass(cls, true);
+    else    control->removeClass(cls, true);
+    if (auto* sched = scheduler()) sched->requestRepaint();
+}
+
+}  // namespace app

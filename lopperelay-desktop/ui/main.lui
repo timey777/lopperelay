@@ -1,0 +1,355 @@
+@version(1.0)
+
+/* Loppelay 桌面端 · 主窗口（无边框，标题栏自绘）
+
+   版式：标题栏（品牌 + 身份）→ 设备带 → 主区（文件浏览 470 / 动态流 flex）。
+
+   这里不放说明性文字：哪个是身份靠标题栏的 chip，谁在线靠卡片上的点，
+   文件落在哪靠分组标题旁的路径。布局本身说明一切。
+
+   三块内容全部由 core 生成后挂到对应容器：
+     #device-rows      BuildTargetRowsDsl    谁在线
+     #pane-files-body  收件目录浏览（BuildGroupDsl + BuildInboxFilesDsl）
+     #list-clip        BuildUnifiedStreamDsl 文件+文本+链接 按时间混排（chips 筛选）
+
+   收件目录里的文件行不带按钮：左键 = 用系统方式打开，右键 = 删除（Windows 进回收站）。
+   删除做成按钮会和"点行打开"抢同一条行，右键是文件管理器里同一个动作的默认位置。
+
+   弹窗（设置 / 选接收方 / 收件确认）各自是独立 .lui（panel_*.lui，编辑器
+   panel_*.lui 同款做法）：自带样式块、根节点 overlay:true anchor:center 居中卡片、
+   顶栏可拖，宿主挂进 #root，靠根节点上的 .none 开关。本文件只保留主界面。 */
+
+@style {
+    .app        { width: 100%; height: 100%; background-color: #ffffff; }
+
+    /* ── 标题栏：窗口本身没有系统边框，这两个按钮是唯一的出入口 ── */
+    .titlebar   { width: 100%; height: 52px; background-color: #ffffff;
+                  padding-left: 18px; padding-right: 10px;
+                  border-width-bottom: 1px; border-color: #e7eef4; }
+    .brand      { }
+    .mark       { width: 18px; height: 18px; border-radius: 5px;
+                  background-color: #287ab4; margin-right: 8px; }
+    .mark-dot   { width: 8px; height: 8px; border-radius: 4px; background-color: #ffffff; }
+    .brand-t    { font-size: 14px; font-weight: bold; color: #1a1c1f; }
+    /* 身份是"状态"，不是"动作"：用中性灰。绿色只留给设备在线 / 开关打开 / 选中的行 */
+    .idchip     { font-size: 11px; color: #626970; background-color: #f2f7fb;
+                  border-width: 1px; border-color: #e5ecf2; border-radius: 5px;
+                  margin-left: 14px;
+                  padding-left: 7px; padding-right: 7px;
+                  padding-top: 2px; padding-bottom: 2px; }
+
+    .winbtn     { width: 42px; height: 42px; border-radius: 9px; margin-left: 5px; }
+    .winbtn:hover { background-color: #eef3f7; }
+    .winbtn-close:hover { background-color: #fbeeec; }
+    .winbtn-t   { font-size: 19px; color: #626970; }
+
+    /* ── 设备带：横排卡片，每张都是投放目标（全窗最重的一层） ── */
+    .devbar     { width: 100%; background-color: #f8fbfd;
+                  padding-left: 18px; padding-right: 18px;
+                  padding-top: 16px; padding-bottom: 16px;
+                  border-width-bottom: 1px; border-color: #e1e8ee; }
+    .devices    { }
+    /* 设备带的"搜索"：和左栏文件刷新同一个分量，只是这里找的是设备 */
+    .devsearch  { height: 28px; border-radius: 8px; margin-left: 12px;
+                  background-color: #ffffff;
+                  border-width: 1px; border-color: #d5dee5;
+                  padding-left: 12px; padding-right: 12px; }
+    .devsearch:hover { border-color: #97c5e0; background-color: #f2f9fd; }
+    .devsearch-t { font-size: 11px; color: #626970; }
+    .device     { background-color: #ffffff; border-width: 1px; border-color: #d5dee5;
+                  border-radius: 10px;
+                  padding-left: 13px; padding-right: 13px;
+                  padding-top: 12px; padding-bottom: 12px; }
+    .device:hover   { border-color: #97c5e0; background-color: #f2f9fd; }
+    .device-off     { background-color: #f3f8fb; border-color: #dde5eb; }
+    .dev-icon       { width: 28px; height: 28px; border-radius: 7px;
+                      background-color: #eef3f8; margin-right: 11px; }
+    .dev-icon-off   { background-color: #eaf0f5; }
+    .ic-screen      { width: 13px; height: 9px; border-width: 1px; border-color: #3d5c72;
+                      border-radius: 1px; }
+    .ic-phone       { width: 8px; height: 12px; border-width: 1px; border-color: #3d5c72;
+                      border-radius: 2px; }
+    .ic-screen-off  { border-color: #9aa3ab; }
+    .ic-phone-off   { border-color: #9aa3ab; }
+    .dev-main   { }
+    .dev-name   { }
+    .dev-name-t { font-size: 14px; color: #1a1c1f; }
+    .dot        { width: 6px; height: 6px; border-radius: 3px;
+                  background-color: #34a06b; margin-left: 6px; }
+    .dot-off    { background-color: #b3bbc2; }
+    .dot-warn   { background-color: #c2803a; }
+
+    /* ── 主区 ── */
+    .main       { width: 100%; }
+    .pane-files { width: 470px; border-width-right: 1px; border-color: #e7eef4; }
+    /* 左栏内容容器：整块挂在这里，自己撑满剩下的高度，
+       里面的"收件箱"组再吃满剩余空间，把"发件箱"挤到栏底。 */
+    .pane-body  { width: 100%; }
+    /* 栏标题：整块区域的"名字"，靠字重立住，不靠字号 */
+    .phead      { width: 100%; height: 44px;
+                  padding-left: 18px; padding-right: 18px;
+                  border-width-bottom: 1px; border-color: #eef3f7; }
+    .phead-t    { font-size: 12px; font-weight: bold; color: #1a1c1f; }
+    /* 左栏标题右侧的"刷新"小按钮（文件目录手动刷新） */
+    .fbtn       { height: 24px; border-radius: 6px; margin-left: 8px;
+                  padding-left: 8px; padding-right: 8px; }
+    .fbtn:hover { background-color: #eef3f7; }
+    .fbtn-t     { font-size: 11px; color: #626970; }
+    .group      { width: 100%; padding-left: 18px; padding-right: 18px;
+                  padding-top: 14px; padding-bottom: 8px; }
+    /* 发件箱沉到栏底：上半是"收进来的"，下半是"发出去的"，中间空出来的地方就是还没来的文件。
+       引擎不认 margin-top: auto，所以靠收件箱那组吃满剩余高度来把发件箱挤下去。 */
+    .group2     { border-width-top: 1px; border-color: #eef3f7;
+                  padding-top: 14px; padding-bottom: 14px; }
+    .glabel     { font-size: 11px; font-weight: bold; color: #858d94; margin-right: 8px; }
+    /* 路径和"打开目录"贴在一起，读作一个东西：这个目录在哪 + 去那儿 */
+    .gpath      { font-size: 10px; color: #949ca4; background-color: #f3f8fc;
+                  border-radius: 4px; margin-right: 9px;
+                  padding-left: 6px; padding-right: 6px;
+                  padding-top: 2px; padding-bottom: 2px; }
+
+    .rows       { width: 100%; margin-top: 10px; }
+    /* 浏览视图的行容器：文件多时自己滚，别把整栏撑破 */
+    .rows-scroll { overflow-y: scroll; overflow-x: hidden; }
+    .row        { width: 100%; border-radius: 7px;
+                  padding-left: 8px; padding-right: 8px;
+                  padding-top: 8px; padding-bottom: 8px; }
+    .row:hover  { background-color: #f4f9fc; }
+    .row-sel    { background-color: #e9f4fb; }
+    .ri         { width: 30px; height: 18px; margin-right: 9px; }
+    .ri-t       { font-size: 9px; color: #858d94; }
+    /* 目录和文件在列表里要一眼分得开：目录用主色，文件保持灰 */
+    .ri-dir     { color: #287ab4; }
+    .rmain      { }
+    .rname      { }
+    .rname-t    { font-size: 12px; color: #1a1c1f; }
+    .rmeta      { font-size: 10px; color: #a2aab2; margin-top: 2px; }
+
+    /* 进度：十个小格。填几格就是几成，比一根 2px 的细线更容易一眼读出大概 */
+    .bar        { width: 100%; height: 5px; margin-top: 6px; }
+    .seg        { height: 5px; border-radius: 2px; background-color: #eceded; }
+    .seg-on     { background-color: #2c84bb; }
+    .seg-fail   { background-color: #c9836f; }
+    /* 右边那个数：传输中是进度，结束了是结果。同一位置，不用两套布局 */
+    .rpct       { font-size: 10px; color: #287ab4; margin-left: 8px; }
+    .rpct-done  { color: #b3bbc2; }
+    .rpct-fail  { color: #b4553f; }
+    .row-fail   { background-color: #fdf7f5; }
+    .ri-fail    { color: #b4553f; }
+    .badge      { font-size: 9px; color: #287ab4; background-color: #e9f4fb;
+                  border-radius: 4px; margin-left: 6px;
+                  padding-left: 5px; padding-right: 5px;
+                  padding-top: 1px; padding-bottom: 1px; }
+    .badge-warn { color: #a5691a; background-color: #fbf1e4; }
+
+    /* 次要动作：先安静地待在边上，不跟内容抢注意力 */
+    .linkbtn    { font-size: 11px; color: #626970; padding-left: 6px; padding-right: 6px; }
+    .linkbtn:hover { color: #287ab4; }
+    .linkbtn-t  { font-size: 11px; color: #626970; }
+
+    .filters    { width: 100%; padding-left: 18px; padding-right: 18px;
+                  padding-bottom: 8px; }
+    /* 筛选 chips 改成 panel 按钮（可点击），字样单独一个 class 控制颜色 */
+    .chip       { font-size: 11px; color: #626970; background-color: #f2f7fb;
+                  border-radius: 11px; margin-right: 6px;
+                  padding-left: 10px; padding-right: 10px;
+                  padding-top: 4px; padding-bottom: 4px; }
+    .chip:hover { background-color: #edf2f7; }
+    .chip-on    { color: #287ab4; background-color: #e9f4fb;
+                  border-width: 1px; border-color: #cfe2f0; }
+    .chip-t     { font-size: 11px; color: #626970; }
+    .chip-t-on  { font-size: 11px; color: #287ab4; }
+    .search     { width: 150px; height: 26px; font-size: 11px;
+                  border-width: 1px; border-color: #e2e9ef; border-radius: 7px;
+                  padding-left: 9px; padding-right: 9px; }
+
+    .cliplist   { width: 100%; padding-left: 18px; padding-right: 18px;
+                  padding-top: 2px;
+                  overflow-y: scroll; overflow-x: hidden; }
+    .clip       { width: 100%; border-radius: 8px;
+                  padding-left: 10px; padding-right: 10px;
+                  padding-top: 10px; padding-bottom: 10px; }
+    .clip:hover { background-color: #f4f9fc; }
+    .clip-sel   { background-color: #e9f4fb; }
+    .ckind      { width: 32px; height: 32px; border-radius: 7px;
+                  background-color: #f1f6fa; border-width: 1px; border-color: #e8eef3;
+                  margin-right: 11px; }
+    .ckind-t    { font-size: 11px; color: #949ca4; }
+    .cbody      { }
+    .ctop       { width: 100%; }
+    .ctop-t     { font-size: 10px; color: #a2aab2; }
+    .ctext      { font-size: 12px; color: #1a1c1f; margin-top: 3px; }
+    .thumb      { width: 132px; height: 56px; border-radius: 6px; margin-top: 6px;
+                  background-color: #f1f6fa; border-width: 1px; border-color: #e4eaf0; }
+    .thumb-t    { font-size: 10px; color: #a2aab2; }
+
+    .pfoot      { width: 100%; padding-left: 18px; padding-right: 18px;
+                  padding-top: 10px; padding-bottom: 10px;
+                  border-width-top: 1px; border-color: #edf2f7; }
+    /* 开关只用一个节点，两态靠 class 切（switch-on / switch-off）：
+       两态都写全 背景色 + 圆点内边距，互不覆盖，也不用 display:none 隐藏 ——
+       用两个节点来回显隐会让底栏那排元素整体位移。 */
+    .switch     { width: 30px; height: 17px; border-radius: 9px; }
+    .switch-dot { width: 13px; height: 13px; border-radius: 7px; background-color: #ffffff; }
+    .switch-on  { background-color: #287ab4; padding-right: 2px; }
+    .switch-off { background-color: #d5dee5; padding-left: 2px; }
+    .pfoot-t    { font-size: 11px; color: #9aa2aa; margin-left: 8px; }
+
+    /* ── 标题栏的"设置"入口 ── */
+    .gearbtn    { height: 28px; border-radius: 8px; margin-left: 10px;
+                  padding-left: 8px; padding-right: 8px; }
+    .gearbtn:hover { background-color: #eef3f7; }
+    .gearbtn-t  { font-size: 11px; color: #626970; }
+
+    /* 设备卡上的组名小标：多组时区分同一台设备在不同组里的身份 */
+    .dev-group  { font-size: 9px; color: #858d94; margin-top: 3px; }
+
+    /* ── 右键菜单（形状照编辑器 .menu-pop：overlay + 显式尺寸）──
+       为什么行高必须写死：弹层是 overlay 且默认 display:none，打开之前布局不测量它，
+       拿到的尺寸是 0 → 没法先算高度再落位。28px 与 ContextMenu 里的 kRowH 一一对应，
+       改这里要同步改那个常量（反之亦然）。 */
+    .ctx-pop    { overlay: true; anchor: topleft; width: 176px;
+                  background-color: #ffffff;
+                  border-width: 1px; border-color: #d4dbe5; border-radius: 6px;
+                  padding: 4px; overflow: visible;
+                  box-shadow: 0px 6px 18px rgba(23, 32, 44, 0.14); }
+    .ctx-row    { height: 28px; padding-left: 12px; padding-right: 12px;
+                  font-size: 13px; color: #333b47; border-radius: 4px; }
+    .ctx-row:hover { background-color: #e9eef5; color: #181d26; }
+    /* 目录删除的确认态：这一行点了就整棵子树进回收站，配色要说清后果 */
+    .ctx-danger { color: #b4553f; }
+    .ctx-danger:hover { background-color: #fdf3f0; color: #9d4733; }
+    .ctx-sep    { height: 1px; margin-top: 6px; margin-bottom: 6px;
+                  background-color: #e3e8f0; }
+}
+
+@layout {
+    .app        { display: flex; flex-direction: column; }
+    .titlebar   { display: flex; flex-direction: row; align-items: center; }
+    .brand      { display: flex; flex-direction: row; align-items: center; }
+    .mark       { display: flex; align-items: center; justify-content: center; }
+    .fill       { flex-grow: 1; flex-shrink: 1; }
+    .winbtn     { display: flex; align-items: center; justify-content: center; }
+
+    .devices    { display: flex; flex-direction: row; gap: 10px;
+                  flex-grow: 1; flex-shrink: 1; }
+    .devbar     { display: flex; flex-direction: row; align-items: center; }
+    .devsearch  { display: flex; align-items: center; justify-content: center;
+                  flex-shrink: 0; }
+    .device     { display: flex; flex-direction: row; align-items: center;
+                  flex-grow: 1; flex-shrink: 1; }
+    .dev-icon   { display: flex; align-items: center; justify-content: center; }
+    .dev-main   { display: flex; flex-direction: column; flex-grow: 1; flex-shrink: 1; }
+    .dev-name   { display: flex; flex-direction: row; align-items: center; }
+
+    .main       { display: flex; flex-direction: row; flex-grow: 1; flex-shrink: 1; }
+    .pane       { display: flex; flex-direction: column; }
+    .pane-clip  { flex-grow: 1; flex-shrink: 1; }
+    .phead      { display: flex; flex-direction: row; align-items: center; }
+
+    .group      { display: flex; flex-direction: column; }
+    .group-fill { flex-grow: 1; flex-shrink: 1; }    .ghead      { display: flex; flex-direction: row; align-items: center; }
+    .rows       { display: flex; flex-direction: column; }
+    .pane-body  { display: flex; flex-direction: column; flex-grow: 1; flex-shrink: 1; }
+    .row        { display: flex; flex-direction: row; align-items: center; }
+    .ri         { display: flex; align-items: center; justify-content: center; }
+    .rmain      { display: flex; flex-direction: column; flex-grow: 1; flex-shrink: 1; }
+    .rname      { display: flex; flex-direction: row; align-items: center; }
+    .bar        { display: flex; flex-direction: row; gap: 2px; }
+    .seg        { flex-grow: 1; flex-shrink: 1; }
+
+    .filters    { display: flex; flex-direction: row; align-items: center; }
+    .chip       { display: flex; align-items: center; justify-content: center; }
+    .cliplist   { display: flex; flex-direction: column; flex-grow: 1; flex-shrink: 1; }
+    .clip       { display: flex; flex-direction: row; align-items: flex-start; }
+    .ckind      { display: flex; align-items: center; justify-content: center; }
+    .fbtn       { display: flex; align-items: center; justify-content: center; }
+    .cbody      { display: flex; flex-direction: column; flex-grow: 1; flex-shrink: 1; }
+    .ctop       { display: flex; flex-direction: row; align-items: center; }
+    .thumb      { display: flex; align-items: center; justify-content: center; }
+
+    .pfoot      { display: flex; flex-direction: row; align-items: center; }
+    .switch      { display: flex; align-items: center; }
+    .switch-on   { justify-content: flex-end; }
+    .switch-off  { justify-content: flex-start; }
+    .linkbtn    { display: flex; align-items: center; }
+    .gearbtn    { display: flex; align-items: center; justify-content: center; }
+
+    /* 右键菜单：列排；行水平居中左对齐；.none 就是"收起来" */
+    .ctx-pop    { display: flex; flex-direction: column; }
+    .ctx-row    { display: flex; flex-direction: row; align-items: center; }
+    .none       { display: none; }
+}
+
+panel(id="root", class="app") {
+    /* 标题栏：整条都能拖窗口（宿主只把左侧区域当拖动区，右侧留给按钮） */
+    panel(class="titlebar") {
+        panel(class="brand") {
+            panel(class="mark") { panel(class="mark-dot") },
+            text(class="brand-t", value="Loppelay")
+        },
+        text(id="lb-identity", class="idchip", value="身份 ----"),
+        panel(id="btn-settings", class="gearbtn") { text(class="gearbtn-t", value="设置") },
+        panel(class="fill"),
+        panel(id="btn-min", class="winbtn") { text(class="winbtn-t", value="–") },
+        panel(id="btn-close", class="winbtn winbtn-close") { text(class="winbtn-t", value="×") }
+    },
+
+    /* 设备带：卡片由 core 生成（BuildDeviceRowsDsl）。
+       搜索按钮是 device-rows 的**兄弟**：那个容器每次重建会把子节点全摘掉，
+       按钮放里面会跟着一起被拆掉（点了没反应的那种）。 */
+    panel(class="devbar") {
+        panel(id="device-rows", class="devices") {},
+        panel(id="btn-search-devices", class="devsearch") {
+            text(id="btn-search-devices-t", class="devsearch-t", value="搜索")
+        }
+    },
+
+    panel(class="main") {
+        /* 左：文件浏览（收件目录，文件多时滚动；点文件名用系统方式打开） */
+        panel(class="pane pane-files") {
+            panel(class="phead") {
+                text(class="phead-t", value="文件"),
+                panel(class="fill"),
+                panel(id="btn-refresh-files", class="fbtn") {
+                    text(class="fbtn-t", value="刷新")
+                }
+            },
+            panel(id="pane-files-body", class="pane-body") {}
+        },
+
+        /* 右：动态（文件任务 + 文本 + 链接 一条时间流，chips 筛选） */
+        panel(class="pane pane-clip") {
+            panel(class="phead") {
+                text(class="phead-t", value="动态"),
+                panel(class="fill")
+            },
+            panel(class="filters") {
+                panel(id="filter-all", class="chip chip-on") {
+                    text(id="filter-all-t", class="chip-t chip-t-on", value="全部") },
+                panel(id="filter-text", class="chip") {
+                    text(id="filter-text-t", class="chip-t", value="文本") },
+                panel(id="filter-link", class="chip") {
+                    text(id="filter-link-t", class="chip-t", value="链接") },
+                panel(id="filter-file", class="chip") {
+                    text(id="filter-file-t", class="chip-t", value="文件") },
+                panel(class="fill")
+            },
+            panel(id="list-clip", class="cliplist") {},
+            panel(class="pfoot") {
+                panel(id="switch-clip", class="switch switch-on") { panel(class="switch-dot") },
+                text(class="pfoot-t", value="同步剪贴板"),
+                panel(class="fill")
+            }
+        }
+    },
+
+    /* 收件行右键菜单：**静态节点**，不参与任何动态块重建（放进去会被一起拆掉）。
+       默认 display:none，位置由 ContextMenu 用引擎 PlacePopup 算好后写 offset。
+       两行之间一条分隔线 —— 行数/分隔线数要和 ContextMenu 里的常量对齐。 */
+    panel:ctxMenu(class="ctx-pop none") {
+        text:ctxDelete(class="ctx-row", value="删除"),
+        panel:ctxSep(class="ctx-sep"),
+        text:ctxReveal(class="ctx-row", value="打开文件所在位置")
+    }
+}

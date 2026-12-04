@@ -1,0 +1,51 @@
+/* 收件确认弹窗（独立 .lui）：共享组收到发送请求时由宿主显示。
+   必须作答（接收 / 拒绝），故意没有关闭键。
+   可拖动：把手 = 顶栏 head 块（顶栏里没有按钮，不用 block 列表）。 */
+
+@style {
+    .dlg-pop    { overlay:true; anchor:center; width:88%; background-color:#ffffff;
+                  border-width:1px; border-color:#e2e9ef; border-radius:14px; }
+    .dlg-head   { width:100%; padding-left:18px; padding-right:18px; padding-top:18px;
+                  padding-bottom:2px; }
+    .dlg-body   { width:100%; padding-left:18px; padding-right:18px; padding-bottom:18px; }
+    .dlg-title  { font-size:16px; font-weight:bold; color:#1a1c1f; }
+    .dlg-sub    { font-size:12px; color:#858d94; margin-top:5px; }
+    .dlg-btn    { height:36px; border-radius:8px; padding-left:14px; padding-right:14px;
+                  margin-left:8px; }
+    .dlg-btn-primary { background-color:#287ab4; }
+    .dlg-btn-ghost  { background-color:#eef3f7; }
+    .dlg-btn-t  { font-size:13px; color:#ffffff; }
+    .dlg-btn-t-dark { font-size:13px; color:#494e53; }
+    .dlg-row    { width:100%; }
+}
+
+@layout {
+    .dlg-pop    { display:flex; flex-direction:column; }
+    .dlg-head   { display:flex; flex-direction:column; }
+    .dlg-body   { display:flex; flex-direction:column; }
+    .fill       { flex-grow:1; flex-shrink:1; }
+    .dlg-row    { display:flex; flex-direction:row; align-items:center; }
+    .dlg-btn    { display:flex; flex-direction:row; align-items:center; justify-content:center; }
+    .none       { display:none; }
+}
+
+panel(id="dlg-incoming", class="dlg-pop none") {
+    panel(id="incoming-head", class="dlg-head") {
+        panel(class="dlg-row") {
+            text(class="dlg-title", value="收到文件"),
+            panel(class="fill")
+        }
+    },
+    panel(class="dlg-body") {
+        text(id="incoming-msg", class="dlg-sub", value=""),
+        panel(class="dlg-row") {
+            panel(class="fill"),
+            panel(id="incoming-no", class="dlg-btn dlg-btn-ghost") {
+                text(class="dlg-btn-t-dark", value="拒绝")
+            },
+            panel(id="incoming-yes", class="dlg-btn dlg-btn-primary") {
+                text(class="dlg-btn-t", value="接收")
+            }
+        }
+    }
+}
