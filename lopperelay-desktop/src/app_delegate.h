@@ -239,8 +239,9 @@ private:
         }
     }
 
-    // 标题栏可用作拖动的那一段：右侧两个窗口按钮 + 左侧"设置"按钮都让给控件，
-    // 剩下的整条都能拖。改按钮尺寸时 130 / 150 / 215 这几个数要跟着调。
+    // 顶栏可用作拖动的那一段：右侧窗口按钮 + 左侧"设置"按钮都让给控件，
+    // 剩下的整条都能拖。豁免区按控件实测矩形取（TitlebarButtonSpans），
+    // 不再写死坐标——写死的 [150,215] 在布局挪动后会把"设置"整个吞进拖拽区。
     bool IsCaptionArea(double x, double y) const
     {
         if (win_ == nullptr) return false;
@@ -249,8 +250,11 @@ private:
         glfwGetWindowSize(win_, &w, &h);
         if (w <= 0 || h <= 0) return false;
         if (y >= kTitlebarHeight) return false;
-        if (x >= 150.0 && x <= 215.0) return false;   // "设置"按钮
-        if (x >= static_cast<double>(w) - 130.0) return false;   // 最小化 / 最大化 / 关闭
+        if (auto s = scene_.lock()) {
+            for (const auto& span : s->TitlebarButtonSpans()) {
+                if (x >= span.first && x <= span.first + span.second) return false;
+            }
+        }
         return true;
     }
 

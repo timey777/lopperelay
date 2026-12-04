@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "loppe.h"
@@ -62,6 +63,12 @@ public:
     // 最近一次指针位置（客户区坐标）。引擎的 UIEvent 不带坐标，右键菜单要贴光标弹出，
     // 只能由宿主在 onMouseButton 派发**之前**现取一次喂进来。
     void setPointerDp(float x, float y) { pointerX_ = x; pointerY_ = y; }
+
+    // 顶栏「要让给控件点击」的按钮 x 区段（dp，客户区坐标，{起始 x, 宽度}）。
+    // 宿主把顶栏当系统拖拽区用（IsCaptionArea），豁免区不能写死坐标——
+    // 布局一改按钮就挪（品牌名/身份字样宽度变了都会挪），按控件实测矩形豁免。
+    // 控件还没同步出来时返回空表（此时点了也没人接，全当拖拽区无害）。
+    std::vector<std::pair<double, double>> TitlebarButtonSpans() const;
 
     lopperelay::LoppeRelayGroups& groups() { return groups_; }
 
