@@ -71,12 +71,17 @@ bool ReadUiFromSiblingProject(const std::string& up, std::string* out, std::stri
 {
     std::error_code ec;
     std::vector<std::string> dirs;
-    for (const auto& entry : std::filesystem::directory_iterator(FileSystem::getPath(up), ec)) {
+    // 工具链的 directory_iterator 对「混合分隔符 + ..」的路径会在首次递增时报
+    // ERROR_PATH_NOT_FOUND（构造却成功，循环体里的 ec 检查永远兜不住），先折叠成干净路径
+    const std::string scanDir =
+        std::filesystem::path(FileSystem::getPath(up)).lexically_normal().string();
+    for (const auto& entry : std::filesystem::directory_iterator(std::filesystem::path(scanDir), ec)) {
         if (ec) return false;
         if (!entry.is_directory(ec) || ec) continue;
         const std::string name = entry.path().filename().string();
         if (name.empty() || name[0] == '.' || name == "build" || name == "thirdparty") continue;
-        if (!std::filesystem::is_regular_file(entry.path() / "ui" / "main.lui", ec)) continue;
+        std::error_code ec2;
+        if (!std::filesystem::is_regular_file(entry.path() / "ui" / "main.lui", ec2) || ec2) continue;
         dirs.push_back(name);
     }
     std::sort(dirs.begin(), dirs.end());

@@ -100,6 +100,13 @@ void MainScene::onControlsSynced(loppe::ResolvedNode* subtreeRoot)
     loppe::app::BlockDialogDrag(this, "share-close");
     BindActions();
     Refresh();
+    // 同步点补弹早到的分享：大文件复制耗时，OnSharedFile 可能赶在本次同步之前
+    // 执行（那时 share-list 还不存在，弹面板会静默失败），这里兜住
+    if (!pendingShares_.empty()) {
+        auto paths = std::move(pendingShares_);
+        pendingShares_.clear();
+        for (auto& path : paths) ShowSharePick(path);
+    }
 }
 
 // 独立页面 .lui：自带 @style/@layout（编辑器 panel_*.lui 同款做法），根节点
@@ -468,6 +475,15 @@ void MainScene::HideIncoming()
 void MainScene::OnSharedFile(const std::string& path)
 {
     __android_log_print(ANDROID_LOG_INFO, kLogTag, "shared file -> %s", path.c_str());
+    // 分享可能早于首次控件同步到达（大文件复制耗时，GL 线程一就绪就派发了）：
+    // panel_share 页在 onControlsSynced 里才挂，之前 share-list/dlg-share 都不存在，
+    // ShowSharePick 会静默失败 → 攒进 pendingShares_，同步点再补弹
+    if (!pageShareView_.valid()) {
+        __android_log_print(ANDROID_LOG_WARN, kLogTag,
+                            "share pick deferred: controls not synced yet");
+        pendingShares_.push_back(path);
+        return;
+    }
     ShowSharePick(path);
 }
 

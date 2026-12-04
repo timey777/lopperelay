@@ -83,6 +83,9 @@ private:
     loppe::ElementView pageShareView_;      // 系统分享"选择接收方"页（独立 .lui）
     std::vector<loppe::ElementView> sharePickViews_;  // 接收方行（每次重挂先清）
     std::string            sharePath_;      // 当前待发的分享文件绝对路径
+    // 系统分享早于首次控件同步（onControlsSynced）到达时先攒在这：
+    // panel_share 页那时还没挂，share-list/dlg-share 节点不存在，弹了也静默失败。
+    std::vector<std::string> pendingShares_;
     int                  listenerToken_ = 0;
 
     lopperelay::IncomingRequest incoming_;
