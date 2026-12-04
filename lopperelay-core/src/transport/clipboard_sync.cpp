@@ -1,0 +1,189 @@
+#include "transport/clipboard_sync.h"
+
+#include <algorithm>
+#include <chrono>
+#include <ctime>
+
+namespace lopperelay {
+namespace transport {
+
+ClipKind ClassifyText(const std::string& text)
+{
+    if (text.compare(0, 8, "https://") == 0) return ClipKind::Link;
+    if (text.compare(0, 7, "http://") == 0) return ClipKind::Link;
+    return ClipKind::Text;
+}
+
+// ───────────────────────────── ClipboardHistory ─────────────────────────────
+
+ClipboardHistory::ClipboardHistory(std::size_t limit)
+    : limit_(limit < 1 ? 1 : limit)
+{
+}
+
+void ClipboardHistory::Add(const ClipEntry& entry)
+{
+    if (entry.text.empty()) return;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        auto same = std::find_if(items_.begin(), items_.end(),
+                                 [&entry](const ClipEntry& item) { return item.text == entry.text; });
+        if (same != items_.end()) items_.erase(same);
+
+        items_.push_front(entry);
+        while (items_.size() > limit_) items_.pop_back();
+    }
+    Notify();
+}
+
+std::vector<ClipEntry> ClipboardHistory::entries() const
+{
+    std::lock_guard<std::mutex> lock(mu_);
+    return std::vector<ClipEntry>(items_.begin(), items_.end());
+}
+
+void ClipboardHistory::Clear()
+{
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        items_.clear();
+    }
+    Notify();
+}
+
+void ClipboardHistory::AddListener(Listener listener)
+{
+    if (!listener) return;
+    std::lock_guard<std::mutex> lock(mu_);
+    listeners_.push_back(std::move(listener));
+}
+
+void ClipboardHistory::Notify()
+{
+    std::vector<Listener> listeners;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        listeners = listeners_;
+    }
+    for (auto& listener : listeners) listener();  // 锁外调：监听者可能反过来读 entries()
+}
+
+// ───────────────────────────── ClipboardSync ─────────────────────────────
+
+ClipboardSync::ClipboardSync(TransferService* transfers, std::unique_ptr<IClipboard> clipboard)
+    : transfers_(transfers)
+    , clipboard_(std::move(clipboard))
+{
+    if (clipboard_) lastSeq_ = clipboard_->Sequence();
+}
+
+ClipboardSync::~ClipboardSync()
+{
+    Stop();
+}
+
+bool ClipboardSync::available() const
+{
+    return clipboard_ != nullptr && clipboard_->Available();
+}
+
+void ClipboardSync::SetEnabled(bool enabled)
+{
+    enabled_ = enabled;
+}
+
+void ClipboardSync::Start()
+{
+    if (running_.exchange(true)) return;
+    if (!available()) {
+        running_ = false;
+        return;
+    }
+    worker_ = std::thread([this] { Loop(); });
+}
+
+void ClipboardSync::Stop()
+{
+    if (!running_.exchange(false)) {
+        if (worker_.joinable()) worker_.join();
+        return;
+    }
+    if (worker_.joinable()) worker_.join();
+}
+
+void ClipboardSync::Loop()
+{
+    while (running_) {
+        if (enabled_) PollLocal();
+        std::this_thread::sleep_for(std::chrono::milliseconds(400));
+    }
+}
+
+void ClipboardSync::PollLocal()
+{
+    if (!available()) return;
+
+    const std::uint64_t seq = clipboard_->Sequence();
+    if (seq == 0 || seq == lastSeq_) return;
+    lastSeq_ = seq;
+
+    std::string text;
+    if (!clipboard_->ReadText(&text) || text.empty()) return;
+
+    // 这是我们自己刚写进去的（对端同步来的）：跳过，否则会来回弹
+    if (seq == suppressSeq_ && text == lastApplied_) return;
+
+    if (text == lastSeen_) return;
+    lastSeen_ = text;
+
+    ClipEntry entry;
+    entry.kind = ClassifyText(text);
+    entry.text = text;
+    entry.fromName = "本机";
+    entry.local = true;
+    entry.timeSec = static_cast<long long>(std::time(nullptr));
+    history_.Add(entry);
+
+    if (transfers_ != nullptr) {
+        ClipMessage message;
+        message.kind = entry.kind;
+        message.text = entry.text;
+        transfers_->BroadcastClip(message);
+    }
+}
+
+bool ClipboardSync::PushNow()
+{
+    if (!available()) return false;
+    std::string text;
+    if (!clipboard_->ReadText(&text) || text.empty()) return false;
+
+    ClipMessage message;
+    message.kind = ClassifyText(text);
+    message.text = text;
+    return transfers_ != nullptr && transfers_->BroadcastClip(message) > 0;
+}
+
+void ClipboardSync::ApplyRemote(const ClipMessage& clip, const std::string& fromName)
+{
+    if (clip.text.empty()) return;
+
+    // 先写系统剪贴板，再记"这次是我写的"
+    if (available() && clipboard_->WriteText(clip.text)) {
+        lastApplied_ = clip.text;
+        suppressSeq_ = clipboard_->Sequence();
+        lastSeq_ = suppressSeq_;
+        lastSeen_ = clip.text;
+    }
+
+    ClipEntry entry;
+    entry.kind = clip.kind;
+    entry.text = clip.text;
+    entry.fromName = fromName;
+    entry.local = false;
+    entry.timeSec = static_cast<long long>(std::time(nullptr));
+    history_.Add(entry);
+}
+
+}  // namespace transport
+}  // namespace lopperelay

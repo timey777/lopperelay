@@ -1,0 +1,75 @@
+/* 设置弹窗（独立 .lui，编辑器 panel_*.lui 同款做法）：
+   自带 @style/@layout（挂载后属于自己的样式作用域，不依赖 main.lui）；
+   根节点 overlay:true + anchor:center 居中卡片，平时 .none 隐藏。
+   可拖动：把手 = 顶栏 head 块；卡片 padding 挪进 head/body（拖动死区约束，见 dialog_drag.h）。 */
+
+@style {
+    .dlg-pop    { overlay:true; anchor:center; width:88%; background-color:#ffffff;
+                  border-width:1px; border-color:#e2e9ef; border-radius:14px; }
+    .dlg-head   { width:100%; padding-left:18px; padding-right:18px; padding-top:18px;
+                  padding-bottom:2px; }
+    .dlg-body   { width:100%; padding-left:18px; padding-right:18px; padding-bottom:18px; }
+    .dlg-title  { font-size:16px; font-weight:bold; color:#1a1c1f; }
+    .dlg-close  { width:28px; height:28px; border-radius:8px;
+                  font-size:18px; color:#858d94; }
+    .dlg-close:hover { background-color:#eef3f7; }
+    .dlg-sec    { font-size:11px; font-weight:bold; color:#626970;
+                  margin-top:14px; margin-bottom:6px; }
+    .dlg-input  { width:100%; height:36px; font-size:12px; margin-top:6px;
+                  border-width:1px; border-color:#d7dfe6; border-radius:7px;
+                  padding-left:9px; padding-right:9px; }
+    .dlg-err    { font-size:11px; color:#b4553f; margin-top:6px; }
+    .dlg-btn    { height:36px; border-radius:8px; padding-left:14px; padding-right:14px;
+                  margin-left:8px; }
+    .dlg-btn-primary { background-color:#287ab4; }
+    .dlg-btn-t  { font-size:13px; color:#ffffff; }
+    .dlg-row    { width:100%; }
+    /* 组胶囊：宽随内容，多个一行排不下自动换行（容器 gap 负责间距） */
+    .set-group-row { border-radius:18px; padding-left:12px; padding-right:6px;
+                     padding-top:7px; padding-bottom:7px;
+                     background-color:#eef3f7; }
+    .set-group-t { font-size:12px; color:#2b2f33; }
+    .set-group-meta { font-size:10px; color:#949ca4; }
+    .set-group-del { width:24px; height:24px; border-radius:12px; font-size:14px;
+                     color:#858d94; }
+    .set-group-list { width:100%; }
+}
+
+@layout {
+    .dlg-pop    { display:flex; flex-direction:column; }
+    .dlg-head   { display:flex; flex-direction:column; }
+    .dlg-body   { display:flex; flex-direction:column; }
+    .fill       { flex-grow:1; flex-shrink:1; }
+    .dlg-row    { display:flex; flex-direction:row; align-items:center; }
+    .dlg-close  { display:flex; align-items:center; justify-content:center; }
+    .dlg-btn    { display:flex; flex-direction:row; align-items:center; justify-content:center; }
+    .set-group-row { display:flex; flex-direction:row; align-items:center; }
+    .set-group-del { display:flex; align-items:center; justify-content:center; }
+    .set-group-list { display:flex; flex-direction:row; align-items:center;
+                      flex-wrap:wrap; gap:6px; }
+    .none       { display:none; }
+}
+
+panel(id="dlg-settings", class="dlg-pop none") {
+    panel(id="set-head", class="dlg-head") {
+        panel(class="dlg-row") {
+            text(class="dlg-title", value="设置"),
+            panel(class="fill"),
+            panel(id="set-close", class="dlg-close") { text(value="×") }
+        }
+    },
+    panel(class="dlg-body") {
+        text(class="dlg-sec", value="组（最多 3 个，共享组需确认，自建组免确认）"),
+        panel(id="set-groups", class="set-group-list") {},
+        text(class="dlg-sec", value="添加组"),
+        input(id="set-group-name", class="dlg-input", placeholder="组名（可留空）"),
+        input(id="set-group-pw", class="dlg-input", type="password", placeholder="密码（至少 10 位）"),
+        text(id="set-group-err", class="dlg-err", value=""),
+        panel(class="dlg-row") {
+            panel(class="fill"),
+            panel(id="set-group-add", class="dlg-btn dlg-btn-primary") {
+                text(class="dlg-btn-t", value="添加组")
+            }
+        }
+    }
+}

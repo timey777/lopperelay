@@ -1,0 +1,38 @@
+# ─────────────────────────────────────────────────────────────────
+# lopperelay_core — 通用库（静态库；loppe-cli 构建）
+#
+#   loppe-cli build . Debug      # 产物 build/<配置>/liblopperelay_core.a
+#   loppe-cli build . Release
+#   loppe-cli config . Debug     # 只解析 + 打印清单，不编译
+#
+# 这一层刻意**不依赖 loppe 引擎**：身份派生、设备模型、设备列表都是纯逻辑，
+# 谁都能编（桌面 / 安卓 / 命令行 / 将来 ESP32），也不需要图形环境。
+# 上层要 include 的是 src/lopperelay_core.h。
+# ─────────────────────────────────────────────────────────────────
+
+minimum_required 0.1
+
+project lopperelay_core
+
+lib lopperelay_core {
+    kind    = static
+
+    # 源码自动发现（**.c / **.cpp，含子目录；新增源文件不用改本文件）
+    sources = [ src/**.c, src/**.cpp ]
+
+    # IDE 树用（不参与编译）
+    view    = [ "src/**.h", README.md ]
+
+    include = [ src ]
+
+    # 这一层虽然不依赖引擎，但吞吐全在这里（SHA-256 / ChaCha20 / 封包）。
+    # 不写 optimize 的话 Release 也按 -O0 编，实测哈希只有 12.7 MB/s，
+    # 开了 -O2 直接上一个数量级。Debug 保留 -g 方便下断点。
+    if config == Release {
+        optimize = 2
+        flags    = [ -DNDEBUG ]
+    } else {
+        optimize = 0
+        flags    = [ -g ]
+    }
+}

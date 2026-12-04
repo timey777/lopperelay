@@ -1,0 +1,47 @@
+/* 选择接收方弹窗（独立 .lui）：拖文件落到空白处时由宿主显示。
+   设备行由宿主生成后挂进 #pick-list（行样式随 DSL 模板带上）。
+   可拖动：把手 = 顶栏 head 块，见 panel_settings.lui 顶部说明。 */
+
+@style {
+    .dlg-pop    { overlay:true; anchor:center; width:440px; background-color:#ffffff;
+                  border-width:1px; border-color:#e2e9ef; border-radius:14px; }
+    .dlg-head   { width:100%; padding-left:22px; padding-right:22px; padding-top:20px;
+                  padding-bottom:2px; }
+    .dlg-body   { width:100%; padding-left:22px; padding-right:22px; padding-bottom:20px; }
+    .dlg-title  { font-size:16px; font-weight:bold; color:#1a1c1f; }
+    .dlg-sub    { font-size:11px; color:#858d94; margin-top:5px; }
+    .dlg-close  { width:26px; height:26px; border-radius:7px;
+                  font-size:18px; color:#858d94; }
+    .dlg-close:hover { background-color:#eef3f7; }
+    .dlg-pick   { width:100%; border-radius:8px; padding-left:10px; padding-right:10px;
+                  padding-top:9px; padding-bottom:9px; margin-top:6px; }
+    .dlg-pick:hover { background-color:#eff6fb; }
+    .dlg-pick-t { font-size:12px; color:#1a1c1f; }
+    .dlg-pick-list  { width:100%; margin-top:8px; }
+}
+
+@layout {
+    .dlg-pop    { display:flex; flex-direction:column; }
+    .dlg-head   { display:flex; flex-direction:column; }
+    .dlg-body   { display:flex; flex-direction:column; }
+    .fill       { flex-grow:1; flex-shrink:1; }
+    .dlg-row    { display:flex; flex-direction:row; align-items:center; }
+    .dlg-close  { display:flex; align-items:center; justify-content:center; }
+    .dlg-pick   { display:flex; flex-direction:row; align-items:center; }
+    .dlg-pick-list  { display:flex; flex-direction:column; }
+    .none       { display:none; }
+}
+
+panel(id="dlg-pick", class="dlg-pop none") {
+    panel(id="pick-head", class="dlg-head") {
+        panel(class="dlg-row") {
+            text(class="dlg-title", value="发给谁"),
+            panel(class="fill"),
+            panel(id="pick-close", class="dlg-close") { text(value="×") }
+        }
+    },
+    panel(class="dlg-body") {
+        text(id="pick-sub", class="dlg-sub", value=""),
+        panel(id="pick-list", class="dlg-pick-list") {}
+    }
+}

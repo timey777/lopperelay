@@ -1,0 +1,47 @@
+# ─────────────────────────────────────────────────────────────────
+# template/installer — 安装器工程模板（loppe-cli setup 用它现场编安装器）
+#
+#   loppe-cli setup .            # 在工程目录执行：拷一份 <目录名>_installer/ 并编它
+#   loppe-cli build . Release    # 也可在本目录直接编（产 build/Release/installer.exe）
+#
+# 依赖全在本目录 thirdparty/ 里（selfx_core 静态库 + 引擎 Release 库），
+# 不引用仓库、不需要源码树：
+#   thirdparty/selfx/{win-x64,linux-x64}/libselfx_core.a
+#   thirdparty/selfx/include/{selfx.h,install_config.h,installer_app.h}
+#   thirdparty/loppe/{win-x64,linux-x64}/lib/Release/*
+#   thirdparty/manifest/loppe-utf8.manifest
+#
+# 装什么、叫什么、要不要 EULA / 文件关联，全由包里的 install.cfg 决定；
+# 这个 exe 本身是通用安装器（向导 / 安装 / 卸载 / 快捷方式）。
+# 要品牌（界面配色、默认配置、图标），改 main.cpp 里的 ProductHooks。
+# ─────────────────────────────────────────────────────────────────
+
+minimum_required 0.1
+
+project installer
+
+pkg = thirdparty/loppe/win-x64
+if os == linux {
+    pkg = thirdparty/loppe/linux-x64
+}
+
+exe installer {
+    sources = [ main.cpp, resources.rc ]
+    include = [ thirdparty/selfx/include ]
+    optimize = 2
+    flags    = [ -DNDEBUG ]
+
+    if os == linux {
+        sources -= [ resources.rc ]     # .rc 只有 Windows 资源编译器认
+        link = [ thirdparty/selfx/linux-x64/libselfx_core.a,
+                 ${pkg}/lib/Release/libloppe.a, ${pkg}/lib/Release/libglad.a,
+                 ${pkg}/lib/Release/libglfw3.a, ${pkg}/lib/Release/libfreetype.a,
+                 X11, Xrandr, Xcursor, Xi, Xinerama, GL ]
+    } else {
+        link = [ thirdparty/selfx/win-x64/libselfx_core.a,
+                 ${pkg}/lib/Release/loppe.lib, ${pkg}/lib/Release/glad.lib,
+                 ${pkg}/lib/Release/glfw3.lib, ${pkg}/lib/Release/freetype.lib,
+                 shell32, ole32, user32, gdi32, advapi32, comctl32, opengl32 ]
+        subsystem = windows     # 双击不弹控制台；--silent 的日志仍走 stdout
+    }
+}

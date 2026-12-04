@@ -1,0 +1,82 @@
+# ─────────────────────────────────────────────────────────────────
+# lopperelay_desktop — 桌面工程（loppe CLI 构建；引擎用随工程走的预编译包）
+#
+#   loppe-cli build . Debug            # 或 Release；产物 build/<配置>/lopperelay_desktop.exe
+#   loppe-cli build . Debug --os=linux # 交叉编 Linux x64（ELF 落 build/linux-x64/<配置>/）
+#   loppe-cli config . Debug           # 只解析 + 打印清单，不编译
+#
+# 界面写在 ui/main.lui：exe 启动时读它（先找 exe 旁边，再往上找两级，
+# 所以工程里直接改 ui/main.lui 重跑就行，不用重编）。
+# 引擎只以预编译静态库包参与（解决方案根上共用一份，路径形如
+# ../thirdparty/loppe-desktop-<版本>/<目标>）：
+#   Windows → win-x64/；Linux → linux-x64/。
+# ─────────────────────────────────────────────────────────────────
+
+minimum_required 0.1
+
+project lopperelay_desktop
+
+pkg = ../thirdparty/loppe-desktop-v1.0.0-preview.3/win-x64
+if os == linux {
+    pkg = ../thirdparty/loppe-desktop-v1.0.0-preview.3/linux-x64
+}
+
+# 通用库：addsub 把 core 拉进同一棵构建树，再用目标名 link（引擎自动排序：
+# 先编 liblopperelay_core.a 再链本工程，改 core 会重链）。单独在本目录 build 也一样成立。
+addsub "../lopperelay-core"
+
+exe lopperelay_desktop {
+    # 源码自动发现（**.c / **.cpp，含子目录；新增源文件不用改本文件）
+    sources = [ src/**.c, src/**.cpp ]
+    # Windows 程序图标：只有 Windows 才编这个 .rc（Linux 目标是 ELF，不吃资源段）
+    if os == windows { sources += [ src/icon.rc ] }
+    # IDE 树用（不参与编译；glob 或普通文件名都行，匹配不到的模式自动跳过）
+    view    = [ "src/**.h", ui/main.lui, ui/panel_*.lui, README.md ]
+    include = [ src, ${cur_dir}/../lopperelay-core/src, ${pkg}/include ]
+    # 渲染后端：默认 OpenGL（显卡驱动）。要改成纯 CPU 渲染（不加载显卡驱动、内存小很多），
+    # 把下面这行换成：define = [ LOPPE_STATIC, LOPPE_RENDER_CPU ]（main.cpp 会据此切换）
+    define  = [ LOPPE_STATIC ]
+
+    if os == linux {
+        # Linux：系统库（X11 栈 + GL）必须显式列出，顺序在引擎包之后
+        if config == Release {
+            optimize = 2
+            flags    = [ -DNDEBUG ]
+            link     = [ ${pkg}/lib/Release/libloppe.a, ${pkg}/lib/Release/libglad.a,
+                         ${pkg}/lib/Release/libglfw3.a, ${pkg}/lib/Release/libfreetype.a,
+                         X11, Xrandr, Xcursor, Xi, Xinerama, GL ]
+        } else {
+            optimize = 0
+            flags    = [ -g ]
+            link     = [ ${pkg}/lib/Debug/libloppe.a, ${pkg}/lib/Debug/libglad.a,
+                         ${pkg}/lib/Debug/libglfw3.a, ${pkg}/lib/Debug/libfreetype.a,
+                         X11, Xrandr, Xcursor, Xi, Xinerama, GL ]
+        }
+    } else {
+        if config == Release {
+            optimize  = 2
+            flags     = [ -DNDEBUG ]
+            subsystem = windows      # Release 无控制台；Debug 保留控制台看日志
+            link      = [ ${pkg}/lib/Release/loppe.lib, ${pkg}/lib/Release/glad.lib,
+                          ${pkg}/lib/Release/glfw3.lib, ${pkg}/lib/Release/freetype.lib ]
+        } else {
+            optimize  = 0
+            flags     = [ -g ]
+            link      = [ ${pkg}/lib/Debug/loppe.lib, ${pkg}/lib/Debug/glad.lib,
+                          ${pkg}/lib/Debug/glfw3.lib, ${pkg}/lib/Debug/freetyped.lib ]
+        }
+
+        # comctl32：引擎的窗口子类化（SetSubclass / DefSubclassProc）要用，
+        # 引擎模板默认没列，缺了就报 undefined symbol
+        # dwmapi：无边框窗口的圆角（DwmSetWindowAttribute），见 src/app_delegate.h
+        # ws2_32：core 的局域网发现（socket / sendto / recvfrom）
+        # iphlpapi：core 的设备 uid 从网卡 MAC 派生（GetAdaptersInfo）
+        # shell32：main.cpp 用 CommandLineToArgvW 取宽字符命令行（否则中文设备名变方块）
+        # bcrypt：握手 nonce 的随机数来自 BCryptGenRandom（util/random.cpp）
+        link += [ opengl32, gdi32, comctl32, dwmapi, ws2_32, iphlpapi, shell32, bcrypt ]
+    }
+
+    # 通用库放在引擎之后（静态库之间的先后对符号解析有影响）；
+    # 目标名 link = 自动构建 + 链接，core 的 include 会当公共头一起传下来
+    link += [ lopperelay_core ]
+}

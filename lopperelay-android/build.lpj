@@ -1,0 +1,64 @@
+# ─────────────────────────────────────────────────────────────────
+# lopperelay_android — Android 工程（平台相关的东西全在 loppe-cli 里，这份文件只描述「是什么」）
+#
+# 构建：loppe-cli build . Debug|Release  →  build/Debug|Release/lopperelay_android.apk
+#   loppe-cli 自己找工具链（<loppe 安装目录>/toolchain 或 LOPPE_TOOLCHAIN）、
+#   sysroot、aapt2/d8/apksigner、android.jar、JDK，跑完
+#   clang 交叉编译 → aapt2 → javac → d8 → zipalign → apksigner。
+#
+# 目录是平的：AndroidManifest.xml / assets / cpp / java 都直接放在工程根，没有 app/src/main 那几层。
+# 要改的只有下面这些「工程自身」的东西；API 级别就地改（Release 签名不在这份文件里，见块尾说明）。
+# ─────────────────────────────────────────────────────────────────
+
+minimum_required 0.1
+
+project lopperelay_android
+platform = android
+
+exe lopperelay_android {
+    # 包名（Java 包目录 = 它把点号换成斜杠；JNI 符号也由它推）
+    package    = com.example.lopperelay_android
+    manifest   = AndroidManifest.xml
+    assets     = assets
+    # 最低支持的 Android 版本（minSdk）；target_sdk 决定用哪个 platforms/android-XX/android.jar
+    min_api    = 21
+    target_sdk = 33
+
+    # Java 源（自动发现：java/ 下新增 .java 不用改本文件）
+    java       = [ ${cur_dir}/java/**.java ]
+    # native 源（自动发现 .c/.cpp；新增源文件、新建子目录都不用改本文件）
+    # 通用库（lopperelay-core）这里直接编源码，不链接桌面版的 .a：
+    #   .a 是按平台产物（Windows 的 .a 不能进 APK），而 core 是纯逻辑、无平台依赖，
+    #   一份源码同时进桌面和安卓，比维护两套构建配置省事，也不会漂移。
+    sources    = [ ${cur_dir}/cpp/**.c,
+                   ${cur_dir}/cpp/**.cpp,
+                   ${cur_dir}/../lopperelay-core/src/**.c,
+                   ${cur_dir}/../lopperelay-core/src/**.cpp ]
+    # 引擎：预编译静态库包，随工程走（工程里不出现引擎源码）。
+    # 包按 ABI 分目录：<包>/<abi>/{include, lib/<abi>}；下面写的是 arm64-v8a 那套。
+    # C++ 侧不分 ABI（cpp/ 里没有 #ifdef 按 ABI 分支：同一份源码，不同 ABI 只是编译目标不同），
+    # 换/加 ABI 要换的是这里的两行路径 + 包里对应的子目录，源码不用动。
+    include    = [ cpp, ${cur_dir}/../lopperelay-core/src,
+                   ../thirdparty/loppe-android-v1.0.0-preview.3/arm64-v8a/include ]
+    link       = [ ../thirdparty/loppe-android-v1.0.0-preview.3/arm64-v8a/lib/arm64-v8a/libloppe.a,
+                   ../thirdparty/loppe-android-v1.0.0-preview.3/arm64-v8a/lib/arm64-v8a/libfreetype.a ]
+    define     = [ LOPPE_PLATFORM_ANDROID, LOPPE_ENABLE_RENDERING, LOPPE_STATIC ]
+
+    # 工程树里显示、但不参与编译的文件
+    # fonts/** 列在这里有两个作用：工程树里能看到自带字体（换字体就是换这个目录），
+    # 以及改字体后触发一次增量打包（assets 是按整目录打包进 APK 的）。
+    view       = [ cpp/**.h,
+                   assets/ui/**.lui,
+                   assets/fonts/**,
+                   AndroidManifest.xml ]
+
+    # Release 签名不写在这里：第一次「Build > Build Release」时 IDE 会弹窗问你要
+    # keystore 和两个密码，存进工程的 .loppe/release_signing.conf，并在这个块里补上一行
+    # import ".loppe/release_signing.conf"。Debug 用内置 debug keystore，不用配。
+                   import ".loppe/release_signing.conf"
+}
+
+# 装到设备/看日志（**不是 build 动作**）：
+#   adb install -r build/Debug/lopperelay_android.apk
+#   adb logcat -s LoppeAppPlatform LoppeAppRuntime LoppeAppScene  # 应用日志（tag 不是工程名）
+#   adb logcat -b crash -v threadtime -d                                   # 崩溃（Java 异常 / native tombstone）

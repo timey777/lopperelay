@@ -1,0 +1,181 @@
+@version(1.0)
+
+/* Loppelay 安卓端 · 最小可用界面
+   和桌面端同一套配色与同一份卡片结构（都由 BuildDeviceRowsDsl 生成），
+   区别只有两处：卡片竖排（手机没有横向空间）、触控尺寸放大一号。
+   和桌面端一样不放说明性文字：身份在顶栏，谁在线看卡片右边的点。 */
+
+@style {
+    .app        { width: 100%; height: 100%; background-color: #fafcfd; }
+
+    .toolbar    { width: 100%; height: 58px; background-color: #ffffff;
+                  padding-left: 16px; padding-right: 16px;
+                  border-width-bottom: 1px; border-color: #e7eef4; }
+    .mark       { width: 20px; height: 20px; border-radius: 6px;
+                  background-color: #287ab4; margin-right: 10px; }
+    .mark-dot   { width: 9px; height: 9px; border-radius: 5px; background-color: #ffffff; }
+    .brand      { font-size: 15px; font-weight: bold; color: #1a1c1f; }
+    /* 身份是状态不是动作：中性灰，和桌面端同一套 */
+    .idchip     { font-size: 11px; color: #626970; background-color: #f2f7fb;
+                  border-width: 1px; border-color: #e5ecf2; border-radius: 5px;
+                  padding-left: 8px; padding-right: 8px; padding-top: 3px; padding-bottom: 3px; }
+
+    .body       { width: 100%; padding-left: 14px; padding-right: 14px;
+                  padding-top: 14px; padding-bottom: 14px; }
+    /* 区域标签压在卡片之下：比设备名小、比设备名浅 */
+    .section    { font-size: 12px; font-weight: bold; color: #858d94; }
+    .rows       { width: 100%; margin-top: 12px; }
+
+    /* 卡片：和桌面同一套 class，尺寸按触控放大 */
+    .device     { width: 100%; height: 68px; background-color: #ffffff;
+                  border-width: 1px; border-color: #d3dbe2; border-radius: 12px;
+                  padding-left: 14px; padding-right: 14px; margin-bottom: 10px; }
+    .device:active  { background-color: #eff6fb; border-color: #a6c8de; }
+    .device-off     { background-color: #f8fbfd; border-color: #dde5eb; }
+    .dev-icon       { width: 36px; height: 36px; border-radius: 10px;
+                      background-color: #eef3f8; margin-right: 12px; }
+    .dev-icon-off   { background-color: #eef3f7; }
+    .ic-screen      { width: 16px; height: 11px; border-width: 1px; border-color: #46647d;
+                      border-radius: 2px; }
+    .ic-phone       { width: 9px; height: 15px; border-width: 1px; border-color: #46647d;
+                      border-radius: 3px; }
+    .ic-screen-off  { border-color: #8e969d; }
+    .ic-phone-off   { border-color: #8e969d; }
+    .dev-main   { }
+    .dev-name   { }
+    .dev-name-t { font-size: 15px; color: #1a1c1f; }
+
+    .dot        { width: 7px; height: 7px; border-radius: 4px;
+                  background-color: #34a06b; margin-left: 7px; }
+    .dot-off    { background-color: #b3bbc2; }
+    .dot-warn   { background-color: #c2803a; }
+
+    .dev-group  { font-size: 10px; color: #858d94; margin-top: 3px; }
+    .setbtn     { height: 30px; border-radius: 8px; padding-left: 8px; padding-right: 8px;
+                  margin-left: 8px; }
+    .setbtn:hover { background-color: #eef3f7; }
+    .setbtn-t   { font-size: 12px; color: #626970; }
+
+    /* ── 共享目录：只列"共享"组的收件目录，收到的东西在这里看、也在这里清 ──
+       行结构和桌面端同一套 class 契约（BuildInboxFilesDsl），尺寸按触控放大。
+       手机上没有右键：点右上"管理"（或按住行 450ms）后，每行尾露出"删"；
+       平时行上只有"打开"，避免误删。 */
+    .filehead   { width: 100%; margin-top: 14px; }
+    .files      { width: 100%; margin-top: 8px; min-height: 96px;
+                  overflow-y: scroll; overflow-x: hidden; }
+    .row        { width: 100%; border-radius: 8px;
+                  padding-left: 10px; padding-right: 10px;
+                  padding-top: 10px; padding-bottom: 10px; }
+    .row:active { background-color: #eff6fb; }
+    .ri         { width: 34px; height: 22px; margin-right: 10px; }
+    .ri-t       { font-size: 10px; color: #858d94; }
+    .rmain      { }
+    .rname      { }
+    .rname-t    { font-size: 13px; color: #1a1c1f; }
+    .rpct-done  { font-size: 10px; color: #b3bbc2; margin-left: 8px; }
+    .rmeta      { font-size: 10px; color: #a2aab2; margin-top: 3px; }
+    /* ── 传输历史：和桌面右栏同一份内容（BuildUnifiedStreamDsl），尺寸放大 ──
+       手机竖屏放不下左右分栏，改成上下两块：上面历史、下面共享目录，各自滚动。 */
+    .streamhead { width: 100%; margin-top: 14px; }
+    .stream     { width: 100%; margin-top: 8px; min-height: 96px;
+                  overflow-y: scroll; overflow-x: hidden; }
+    .clip       { width: 100%; border-radius: 8px;
+                  padding-left: 8px; padding-right: 8px;
+                  padding-top: 9px; padding-bottom: 9px; }
+    .clip:active { background-color: #f4f9fc; }
+    .row-fail   { background-color: #fdf7f5; }
+    .ckind      { width: 32px; height: 32px; border-radius: 8px;
+                  background-color: #f1f6fa; border-width: 1px; border-color: #e8eef3;
+                  margin-right: 10px; }
+    .ckind-t    { font-size: 10px; color: #949ca4; }
+    .ctop-t     { font-size: 10px; color: #a2aab2; }
+    .ctext      { font-size: 12px; color: #1a1c1f; margin-top: 3px; }
+    .bar        { width: 100%; height: 5px; margin-top: 6px; }
+    .seg        { height: 5px; border-radius: 2px; background-color: #eceded; }
+    .seg-on     { background-color: #2c84bb; }
+    .seg-fail   { background-color: #c9836f; }
+    .stream-empty { font-size: 11px; color: #a2aab2; margin-top: 10px; }
+
+    .selbtn     { height: 28px; border-radius: 8px; margin-left: 6px;
+                  padding-left: 10px; padding-right: 10px; }
+    .selbtn-t   { font-size: 12px; color: #626970; }
+    /* 管理模式下每行尾的"删"：和桌面端删除同一套红调，尺寸按触控放大 */
+    .delbtn     { width: 34px; height: 28px; border-radius: 8px;
+                  background-color: #fdecea; margin-left: 8px; }
+    .delbtn-t   { font-size: 13px; color: #b0503c; }
+}
+
+@layout {
+    .app        { display: flex; flex-direction: column; }
+    .toolbar    { display: flex; flex-direction: row; align-items: center; }
+    .mark       { display: flex; align-items: center; justify-content: center; }
+    .fill       { flex-grow: 1; flex-shrink: 1; }
+
+    .body       { display: flex; flex-direction: column; flex-grow: 1; flex-shrink: 1; }
+    .head       { display: flex; flex-direction: row; align-items: center; flex-shrink: 0; }
+    .rows       { display: flex; flex-direction: column; flex-shrink: 0; }
+    .filehead   { display: flex; flex-direction: row; align-items: center; flex-shrink: 0; }
+    .files      { display: flex; flex-direction: column; flex-grow: 1; flex-shrink: 1; }
+    .streamhead { display: flex; flex-direction: row; align-items: center; flex-shrink: 0; }
+    .stream     { display: flex; flex-direction: column; flex-grow: 1; flex-shrink: 1; }
+    .clip       { display: flex; flex-direction: row; align-items: flex-start; }
+    .ckind      { display: flex; align-items: center; justify-content: center; }
+    .cbody      { display: flex; flex-direction: column; flex-grow: 1; flex-shrink: 1; }
+    .ctop       { display: flex; flex-direction: row; align-items: center; }
+    .bar        { display: flex; flex-direction: row; gap: 2px; }
+    .seg        { flex-grow: 1; flex-shrink: 1; }
+    .row        { display: flex; flex-direction: row; align-items: center; }
+    .ri         { display: flex; align-items: center; justify-content: center; }
+    .rmain      { display: flex; flex-direction: column; flex-grow: 1; flex-shrink: 1; }
+    .rname      { display: flex; flex-direction: row; align-items: center; }
+    .selbtn     { display: flex; align-items: center; justify-content: center; }
+    .delbtn     { display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+
+    /* 竖排：卡片不参与横向弹性增长（桌面端那套 .device 是 flex-grow: 1） */
+    .device     { display: flex; flex-direction: row; align-items: center;
+                  flex-grow: 0; flex-shrink: 0; }
+    .dev-icon   { display: flex; align-items: center; justify-content: center; }
+    .dev-main   { display: flex; flex-direction: column; flex-grow: 1; flex-shrink: 1; }
+    .dev-name   { display: flex; flex-direction: row; align-items: center; }
+    .setbtn     { display: flex; align-items: center; justify-content: center; }
+    /* 显隐开关（宿主 addClass/removeClass）：display:none 不占布局，行右侧不会留空档 */
+    .none       { display: none; }
+}
+
+panel(id="root", class="app") {
+    panel(class="toolbar") {
+        panel(class="mark") { panel(class="mark-dot") },
+        text(class="brand", value="Loppelay"),
+        panel(class="fill"),
+        text(id="lb-identity", class="idchip", value="身份 ----"),
+        panel(id="btn-settings", class="setbtn") { text(class="setbtn-t", value="设置") }
+    },
+
+    panel(class="body") {
+        panel(class="head") {
+            text(class="section", value="附近设备"),
+            panel(class="fill")
+        },
+        panel(id="device-rows", class="rows") {},
+
+        /* 上栏：传输历史（BuildUnifiedStreamDsl）。收到的/发出去的按时间混排，自己滚 */
+        panel(class="head streamhead") {
+            text(class="section", value="传输历史"),
+            panel(class="fill")
+        },
+        panel(id="list-clip", class="stream") {},
+
+        /* 下栏：共享目录（BuildInboxFilesDsl）。收到的文件落在哪、要清也在哪 */
+        panel(id="file-head", class="filehead") {
+            text(id="file-title", class="section", value="共享目录"),
+            panel(class="fill"),
+            /* 整块交给系统"文件"：拷走、安装、转发都在文件管理器里做 */
+            panel(id="btn-open-dir", class="selbtn") {
+                text(class="selbtn-t", value="打开目录") },
+            panel(id="btn-manage", class="selbtn") {
+                text(id="btn-manage-t", class="selbtn-t", value="管理") }
+        },
+        /* 收件目录浏览（BuildInboxFilesDsl）：列表撑满剩下的高度，可滚动 */
+        panel(id="file-rows", class="files") {}
+    }
+}

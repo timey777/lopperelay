@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!--
+  loppe-utf8.manifest — 把进程的 ANSI 代码页设成 UTF-8（Win10 1903+）
+
+  为什么需要：仓库里**路径串一律 UTF-8**（build.lpj、命令行、日志都是）。
+  但内嵌的 ninja 本体（thirdparty/ninja-1.13.2）与 CRT 的 fopen / 窄 char 版本
+  std::filesystem 都按**进程 ACP** 解释窄串 —— 中文机器上 ACP = 936(GBK)，
+  于是「中文/日文路径下的构建」从 CreateProcessA / FindFirstFileExA 就开始失败。
+
+  声明 <activeCodePage>UTF-8</activeCodePage> 后，本进程（以及它启动的子进程）
+  的 ACP/OEMCP 都变成 65001：所有 A 版 API、fopen、libc++ 的窄↔宽转换
+  一次全部按 UTF-8 办事，正好与仓库的约定一致。
+
+  由各 exe 的 .rc 以资源类型 24（RT_MANIFEST）嵌入：
+      editor/loppe.rc            → loppe.exe
+      tools/loppe_cli/loppe-cli.rc → loppe-cli.exe
+      loppe_setup/src/setup.rc   → loppe_setup.exe
+
+  ⚠ 只对 Win10 1903 及以后生效；更早的系统上退回本地代码页（仍按原来的行为，
+    中文路径下的构建会失败）。别删：删掉不会编译报错，只会让中文路径重新坏掉。
+-->
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <assemblyIdentity type="win32" name="loppe.app" version="1.0.0.0" processorArchitecture="amd64"/>
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>
+      <longPathAware xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">true</longPathAware>
+    </windowsSettings>
+  </application>
+</assembly>
