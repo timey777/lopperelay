@@ -20,12 +20,15 @@
 
     <application
         android:allowBackup="true"
-        android:label="lopperelay_android"
+        android:icon="@mipmap/ic_launcher"
+        android:label="LoppeRelay"
+        android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true">
         <!-- 输入法弹出时让画面缩小避让；不需要就删掉 windowSoftInputMode。 -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTask"
             android:screenOrientation="portrait"
             android:theme="@android:style/Theme.NoTitleBar"
             android:windowSoftInputMode="adjustResize|stateHidden">
@@ -33,12 +36,20 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- 系统分享接收：别的 App 的"分享"里能选到 LoppeRelay。
+                 任意类型都能收（给的什么文件由 native 落盘后按字节发），
+                 单文件 ACTION_SEND；多选 ACTION_SEND_MULTIPLE 暂不支持。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
         </activity>
 
         <!-- 收件文件"点击打开"：只读 Provider，URI 只解析到收件根目录之内
-             （资源版 FileProvider 需要 res/，构建器不支持，这是零资源的等价物） -->
+             （资源版 FileProvider 需要迁移到 res/ 的 XML，现在的零资源等价物先用着） -->
         <provider
-            android:name=".LoppelayFileProvider"
+            android:name=".LoppeRelayFileProvider"
             android:authorities="com.example.lopperelay_android.files"
             android:exported="false"
             android:grantUriPermissions="true" />
@@ -46,7 +57,7 @@
         <!-- 保活前台服务（dataSync 类型；targetSdk 33 不强制声明类型，先写上，
              将来升 34+ 也合规） -->
         <service
-            android:name=".LoppelayKeepService"
+            android:name=".LoppeRelayKeepService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
     </application>

@@ -1,7 +1,7 @@
 # ─────────────────────────────────────────────────────────────────
 # lopperelay_desktop — 桌面工程（loppe CLI 构建；引擎用随工程走的预编译包）
 #
-#   loppe-cli build . Debug            # 或 Release；产物 build/<配置>/lopperelay_desktop.exe
+#   loppe-cli build . Debug            # 或 Release；产物 build/<配置>/LoppeRelay.exe
 #   loppe-cli build . Debug --os=linux # 交叉编 Linux x64（ELF 落 build/linux-x64/<配置>/）
 #   loppe-cli config . Debug           # 只解析 + 打印清单，不编译
 #
@@ -26,6 +26,8 @@ if os == linux {
 addsub "../lopperelay-core"
 
 exe lopperelay_desktop {
+    # 产物名 LoppeRelay（目标名 lopperelay_desktop 保持不变，--targets=/link 靠它）
+    output  = LoppeRelay
     # 源码自动发现（**.c / **.cpp，含子目录；新增源文件不用改本文件）
     sources = [ src/**.c, src/**.cpp ]
     # Windows 程序图标：只有 Windows 才编这个 .rc（Linux 目标是 ELF，不吃资源段）

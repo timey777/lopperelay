@@ -27,18 +27,18 @@ struct LaunchOptions {
     std::string group      = "239.255.42.99";
     int         port       = 47811;
     bool        demo       = false;  // true = 用假设备，不碰网络
-    std::string inboxDir;            // 空 = 用户目录下的 Downloads/Loppelay
+    std::string inboxDir;            // 空 = 用户目录下的 Downloads/LoppeRelay
     std::vector<std::string> dropFiles;  // 启动时直接排队发出去（自检/脚本用）
 };
 
 // 桌面主场景：界面来自 ui/main.lui，三块内容由 lopperelay-core 的数据生成。
 //
 // 分工：
-//   lopperelay::LoppelayGroups    模型（多组身份 / 设备列表 / 发现 / 传输 / 剪贴板）
+//   lopperelay::LoppeRelayGroups    模型（多组身份 / 设备列表 / 发现 / 传输 / 剪贴板）
 //   本类                 视图同步（模型一变就重建对应那一块），不存业务状态
 //
 // 组：默认共享组 + 用户自建组同时在线。共享组发文件要先问对方同意；
-// 自建组直接发、不碰系统剪贴板。每组一个 LoppelayService 实例。
+// 自建组直接发、不碰系统剪贴板。每组一个 LoppeRelayService 实例。
 class AppMainScene : public Scene {
 public:
     using Scene::Scene;
@@ -63,7 +63,7 @@ public:
     // 只能由宿主在 onMouseButton 派发**之前**现取一次喂进来。
     void setPointerDp(float x, float y) { pointerX_ = x; pointerY_ = y; }
 
-    lopperelay::LoppelayGroups& groups() { return groups_; }
+    lopperelay::LoppeRelayGroups& groups() { return groups_; }
 
 private:
     void RefreshAll();              // 首次同步 / 结构重建后重放
@@ -120,7 +120,7 @@ private:
     static void RemoveAll(std::vector<ElementView>& views);
     static bool AnyValid(const std::vector<ElementView>& views);
 
-    lopperelay::LoppelayGroups groups_;
+    lopperelay::LoppeRelayGroups groups_;
     LaunchOptions       options_;
     IWindowHost*        windowHost_ = nullptr;
 

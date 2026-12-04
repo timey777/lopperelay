@@ -64,17 +64,18 @@ bool MainScene::setup()
         loppe::UiDispatcher::instance().post([this] { Refresh(); });
     });
     groups_.SetOnGroupListChanged([this] {
-        loppe::UiDispatcher::instance().post([this] { RebuildSettings(); });
+        // 徽标跟组列表走：删组/加组后默认组的指纹会变，只重建设置页会留旧文本
+        loppe::UiDispatcher::instance().post([this] { RebuildSettings(); Refresh(); });
     });
     // 共享组收到文件请求 → 回 UI 线程弹确认框
     groups_.SetOnRequest([this](const lopperelay::IncomingRequest& req) {
         loppe::UiDispatcher::instance().post([this, req] { ShowIncoming(req); });
     });
 
-    // 收件根目录：外部私有目录下按组分目录（默认组落在 files/Loppelay/共享）
-    const std::string baseInbox = filesDir.empty() ? std::string("Loppelay") : filesDir + "/Loppelay";
+    // 收件根目录：外部私有目录下按组分目录（默认组落在 files/LoppeRelay/共享）
+    const std::string baseInbox = filesDir.empty() ? std::string("LoppeRelay") : filesDir + "/LoppeRelay";
     std::string err;
-    // 配置写在 filesDir 本身（和 Loppelay/ 收件目录并列）：收件目录整块交给系统"文件"，
+    // 配置写在 filesDir 本身（和 LoppeRelay/ 收件目录并列）：收件目录整块交给系统"文件"，
     // 用户在那儿看到的应该只有收到的文件，不该有 groups.cfg / device.cfg。
     if (!groups_.InitDefault(std::string(), baseInbox, &err, false, filesDir)) {
         __android_log_print(ANDROID_LOG_ERROR, kLogTag, "InitDefault failed: %s", err.c_str());
@@ -90,10 +91,13 @@ void MainScene::onControlsSynced(loppe::ResolvedNode* subtreeRoot)
     // 两个独立弹窗先挂进 #root（控件 id 有了，下面的绑定和刷新才找得到人）
     MountPage("ui/panel_settings.lui", &pageSettingsView_);
     MountPage("ui/panel_incoming.lui", &pageIncomingView_);
+    MountPage("ui/panel_share.lui", &pageShareView_);
     // 弹窗顶栏可拖（编辑器同款）；顶栏里的关闭按钮要排除，否则被拖动接管点不动
     loppe::app::EnableDialogDrag(this, "dlg-settings", "set-head");
     loppe::app::BlockDialogDrag(this, "set-close");
     loppe::app::EnableDialogDrag(this, "dlg-incoming", "incoming-head");
+    loppe::app::EnableDialogDrag(this, "dlg-share", "share-head");
+    loppe::app::BlockDialogDrag(this, "share-close");
     BindActions();
     Refresh();
 }
@@ -145,7 +149,7 @@ void MainScene::BindActions()
         auto* pwInput = dynamic_cast<loppe::Input*>(pwCtrl.get());
         if (!nameInput || !pwInput) return;
         std::string err;
-        const std::string base = filesDir.empty() ? std::string("Loppelay") : filesDir + "/Loppelay";
+        const std::string base = filesDir.empty() ? std::string("LoppeRelay") : filesDir + "/LoppeRelay";
         if (!groups_.AddGroup(nameInput->getValue(), pwInput->getValue(), base, &err)) {
             // 失败原因必须上屏：只写 logcat 用户会以为按钮没反应
             SetTextById("set-group-err", err.empty() ? "添加失败" : err);
@@ -179,6 +183,9 @@ void MainScene::BindActions()
     onClick("#btn-open-dir", [this](loppe::UIEventSystem::UIEvent&) {
         if (auto* svc = groups_.defaultService()) OpenFolderWithSystem(svc->inboxDir());
     });
+
+    // 系统分享弹窗关闭
+    onClick("#share-close", [this](loppe::UIEventSystem::UIEvent&) { HideSharePick(); });
 }
 
 void MainScene::Refresh()
@@ -453,6 +460,74 @@ void MainScene::ShowIncoming(const lopperelay::IncomingRequest& req)
 void MainScene::HideIncoming()
 {
     SetClassById("dlg-incoming", "none", true);
+}
+
+// ── 系统分享接收：别的 App "分享到 LoppeRelay"的文件（已由 Java 落盘到绝对路径）
+//    这里弹一个"选择接收方"面板：列出已认证设备，点一台就走 core 的 SendFile 发过去。
+//    和桌面 ShowPickTarget 同一套逻辑，只是 UI 在独立 .lui 弹窗里。
+void MainScene::OnSharedFile(const std::string& path)
+{
+    __android_log_print(ANDROID_LOG_INFO, kLogTag, "shared file -> %s", path.c_str());
+    ShowSharePick(path);
+}
+
+void MainScene::ShowSharePick(const std::string& path)
+{
+    sharePath_ = path;
+    SetTextById("share-sub", "选择把「" +
+                std::filesystem::path(path).filename().string() + "」发给谁");
+
+    const auto targets = groups_.sendTargets();
+    std::string rows;
+    for (std::size_t i = 0; i < targets.size(); ++i) {
+        if (!rows.empty()) rows += ',';
+        const bool offline = !targets[i].online;
+        rows += "panel(id=\"share-target-" + std::to_string(i) +
+                "\", class=\"share-target\") {"
+                " panel(class=\"share-dot" + std::string(offline ? " share-dot-off" : "") + "\") {},"
+                " panel {"
+                "   text(class=\"share-t\", value=\"" +
+                    lopperelay::EscapeDsl(targets[i].peerName.empty() ? targets[i].peerId
+                                                                       : targets[i].peerName) + "\"),"
+                "   text(class=\"share-meta\", value=\"" +
+                    lopperelay::EscapeDsl(targets[i].groupName +
+                                          (targets[i].ip.empty() ? std::string() : " · " + targets[i].ip)) +
+                                          "\")"
+                " }"
+                " }";
+    }
+    if (rows.empty()) {
+        rows = "text(class=\"share-meta\", value=\"当前没有已认证的设备，等对方上线后再分享\")";
+    }
+
+    loppe::LoppeParser parser;
+    const loppe::AstSnippet snippet = parser.parse(rows);
+    if (snippet.hasContent()) {
+        // 每次显示都从头挂：上一次的行不清掉会一直叠加
+        for (auto& v : sharePickViews_) v.remove();
+        sharePickViews_.clear();
+        sharePickViews_ = loppe::ComponentInstantiator::SpawnElementViewsUnderId(
+            this, "share-list", snippet, getDocumentRuntime());
+    }
+    // 绑定在挂载之后：行随块销毁重建，早绑的处理器会指向旧控件
+    for (std::size_t i = 0; i < targets.size(); ++i) {
+        const std::string groupId = targets[i].groupId;
+        const std::string peerId = targets[i].peerId;
+        const std::string peerName = targets[i].peerName;
+        onClick("#share-target-" + std::to_string(i),
+                [this, groupId, peerId, peerName](loppe::UIEventSystem::UIEvent&) {
+            if (auto* svc = groups_.service(groupId)) {
+                svc->SendFile(sharePath_, peerId, peerName);
+            }
+            HideSharePick();
+        });
+    }
+    SetClassById("dlg-share", "none", false);
+}
+
+void MainScene::HideSharePick()
+{
+    SetClassById("dlg-share", "none", true);
 }
 
 void MainScene::SetTextById(const char* id, const std::string& value)

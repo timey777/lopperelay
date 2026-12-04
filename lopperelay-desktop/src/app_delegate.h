@@ -33,10 +33,10 @@
 // 为什么不挂在 Scene::render 里：那是"要画才来"——空闲时引擎一帧都不调它，收件目录
 // 变了也就没人扫（实测：开着窗不动，外部写进目录的文件永远不出现）。
 // RenderLoop 是引擎给宿主留的每帧位置，帧帧都到；场景还没建好时是空指针，天然安全。
-class LoppelayRenderLoop : public loppe::DefaultRenderLoop
+class LoppeRelayRenderLoop : public loppe::DefaultRenderLoop
 {
 public:
-    LoppelayRenderLoop(Application& app, std::function<void()> tick)
+    LoppeRelayRenderLoop(Application& app, std::function<void()> tick)
         : loppe::DefaultRenderLoop(app), tick_(std::move(tick)) {}
 
 protected:
@@ -98,7 +98,7 @@ public:
     // 每帧回调里现取场景：createRenderLoop 早于 build()，那时场景还没装进来
     std::unique_ptr<loppe::RenderLoop> createRenderLoop() override
     {
-        return std::make_unique<LoppelayRenderLoop>(*this, [this] {
+        return std::make_unique<LoppeRelayRenderLoop>(*this, [this] {
             if (auto scene = scene_.lock()) scene->TickFiles();
         });
     }
@@ -202,7 +202,7 @@ public:
 
     void CloseWindow() override
     {
-        // 退出时 LoppelayService::Stop() 要在主线程 join 剪贴板 / 发现 / accept / dial
+        // 退出时 LoppeRelayService::Stop() 要在主线程 join 剪贴板 / 发现 / accept / dial
         // 几个后台线程（最长约 400ms + 200ms + 200ms + 100ms），窗口会"卡一下"才消失。
         // 先把窗口隐藏掉：消失是瞬时的，清理在窗口看不见之后继续，用户感知不到等待。
         if (win_) glfwHideWindow(win_);

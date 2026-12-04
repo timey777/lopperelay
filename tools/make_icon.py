@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Loppelay 图标生成器：一份几何定义，吐出 SVG（Linux / 源文件）和各尺寸 PNG（安卓）。
+"""LoppeRelay 图标生成器：一份几何定义，吐出 SVG（Linux / 源文件）和各尺寸 PNG（安卓）。
 
 用法：python tools/make_icon.py
 产物：
@@ -201,7 +201,7 @@ def svg_source():
     )
 
     return f"""<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 {s:.0f} {s:.0f}">
-  <title>Loppelay</title>
+  <title>LoppeRelay</title>
   <rect width="{s:.0f}" height="{s:.0f}" rx="{s * RADIUS:.1f}" ry="{s * RADIUS:.1f}" fill="{_hex(SKY)}"/>
   {arrows}
 </svg>

@@ -4,7 +4,8 @@ import android.content.res.AssetManager;
 
 public final class NativeBridge {
     static {
-        System.loadLibrary("lopperelay_android");
+        // 产物名随 build.lpj 的 output = LoppeRelay，APK 内 so 是 libLoppeRelay.so
+        System.loadLibrary("LoppeRelay");
     }
 
     private NativeBridge() {
@@ -24,4 +25,6 @@ public final class NativeBridge {
     public static native boolean isTextInputActive();
     public static native boolean isTextInputMultiline();
     public static native boolean handleBackPressed();
+    /** 系统分享：分享进来的文件已落盘到绝对路径，交给 native 弹"选择接收方"。 */
+    public static native void onSharedFile(String path);
 }

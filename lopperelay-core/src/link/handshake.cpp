@@ -126,7 +126,7 @@ const char* HandshakeFailureText(HandshakeFailure failure)
         case HandshakeFailure::Timeout:       return "对方没响应";
         case HandshakeFailure::WrongPassword: return "密码不同";
         case HandshakeFailure::SelfConnect:   return "连到了自己";
-        case HandshakeFailure::BadProtocol:   return "对方不是 Loppelay（包格式不符）";
+        case HandshakeFailure::BadProtocol:   return "对方不是 LoppeRelay（包格式不符）";
         case HandshakeFailure::NoEntropy:     return "取不到随机数";
     }
     return "未知";

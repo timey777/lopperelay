@@ -1,0 +1,53 @@
+/* 系统分享接收弹窗（独立 .lui）：别的 App "分享到 LoppeRelay"后由宿主弹出，
+   列出已认证的设备，点一台就把文件 P2P 发过去。平时 .none 隐藏。
+   可拖动：把手 = 顶栏 head 块；关闭按钮要排除拖动（见 dialog_drag.h）。 */
+
+@style {
+    .dlg-pop    { overlay:true; anchor:center; width:88%; background-color:#ffffff;
+                  border-width:1px; border-color:#e2e9ef; border-radius:14px; }
+    .dlg-head   { width:100%; padding-left:18px; padding-right:18px; padding-top:18px;
+                  padding-bottom:2px; }
+    .dlg-body   { width:100%; padding-left:18px; padding-right:18px; padding-bottom:18px; }
+    .dlg-title  { font-size:16px; font-weight:bold; color:#1a1c1f; }
+    .dlg-sub    { font-size:12px; color:#858d94; margin-top:5px; }
+    .dlg-close  { width:28px; height:28px; border-radius:8px;
+                  font-size:18px; color:#858d94; }
+    .dlg-close:hover { background-color:#eef3f7; }
+    .dlg-row    { width:100%; }
+    .share-list { width:100%; margin-top:10px; }
+    /* 一行接收方：整行可点，左侧圆点表示在线 */
+    .share-target { width:100%; padding-left:12px; padding-right:12px;
+                    padding-top:11px; padding-bottom:11px; margin-top:6px;
+                    border-width:1px; border-color:#d7dfe6; border-radius:9px; }
+    .share-target:hover { background-color:#f2f6fa; }
+    .share-dot  { width:8px; height:8px; border-radius:4px; background-color:#3fae6a;
+                  margin-right:10px; }
+    .share-dot-off { background-color:#c4ccd3; }
+    .share-t    { font-size:13px; color:#2b2f33; }
+    .share-meta { font-size:10px; color:#949ca4; margin-top:2px; }
+}
+@layout {
+    .dlg-pop    { display:flex; flex-direction:column; }
+    .dlg-head   { display:flex; flex-direction:column; }
+    .dlg-body   { display:flex; flex-direction:column; }
+    .fill       { flex-grow:1; flex-shrink:1; }
+    .dlg-row    { display:flex; flex-direction:row; align-items:center; }
+    .dlg-close  { display:flex; align-items:center; justify-content:center; }
+    .share-target { display:flex; flex-direction:row; align-items:center; }
+    .share-list { display:flex; flex-direction:column; }
+    .none       { display:none; }
+}
+
+panel(id="dlg-share", class="dlg-pop none") {
+    panel(id="share-head", class="dlg-head") {
+        panel(class="dlg-row") {
+            text(class="dlg-title", value="发送文件"),
+            panel(class="fill"),
+            panel(id="share-close", class="dlg-close") { text(value="×") }
+        }
+    },
+    panel(class="dlg-body") {
+        text(id="share-sub", class="dlg-sub", value=""),
+        panel(id="share-list", class="share-list") {}
+    }
+}

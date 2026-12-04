@@ -22,8 +22,8 @@ namespace fs = std::filesystem;
 
 namespace lopperelay {
 
-struct LoppelayGroups::Entry {
-    std::unique_ptr<LoppelayService> service;
+struct LoppeRelayGroups::Entry {
+    std::unique_ptr<LoppeRelayService> service;
     GroupInfo                      info;
     int                            deviceListener = 0;
 };
@@ -76,7 +76,7 @@ bool DehexText(const std::string& hex, std::string* utf8)
     return true;
 }
 
-// 配置以前和收件目录同层（桌面 Downloads/Loppelay、安卓 files/Loppelay）。现在它有自己的目录：
+// 配置以前和收件目录同层（桌面 Downloads/LoppeRelay、安卓 files/LoppeRelay）。现在它有自己的目录：
 // 旧位置有、新位置没有的搬一次 —— 改路径不能让用户丢身份和组。
 // 搬不动不要紧：旧位置那份还在，下次启动还会再试。
 void MigrateConfig(const std::string& configRoot, const std::string& baseInbox)
@@ -95,14 +95,14 @@ void MigrateConfig(const std::string& configRoot, const std::string& baseInbox)
 
 }  // namespace
 
-LoppelayGroups::LoppelayGroups() = default;
+LoppeRelayGroups::LoppeRelayGroups() = default;
 
-LoppelayGroups::~LoppelayGroups()
+LoppeRelayGroups::~LoppeRelayGroups()
 {
     StopAll();
 }
 
-bool LoppelayGroups::InitDefault(const std::string& deviceName, const std::string& baseInbox,
+bool LoppeRelayGroups::InitDefault(const std::string& deviceName, const std::string& baseInbox,
                               std::string* error, bool demo, const std::string& configDir)
 {
     const std::string configRoot = configDir.empty() ? baseInbox : configDir;
@@ -151,7 +151,7 @@ bool LoppelayGroups::InitDefault(const std::string& deviceName, const std::strin
 
 // 加组的共同路径：AddGroup（密码现派生）和配置恢复（密钥已存）都走这里。
 // shared 决定组语义：共享组 = 发文件需确认 + 剪贴板同步；普通组 = 全免确认。
-bool LoppelayGroups::StartGroup(const std::string& tag, const std::string& name,
+bool LoppeRelayGroups::StartGroup(const std::string& tag, const std::string& name,
                              const std::uint8_t* authKey, const std::string& baseInbox,
                              bool demo, bool shared, std::string* error)
 {
@@ -165,8 +165,8 @@ bool LoppelayGroups::StartGroup(const std::string& tag, const std::string& name,
     entry->info.deviceName = deviceName_;
     entry->info.inboxDir = JoinDir(baseInbox, SafeDirName(name, tag));
 
-    entry->service = std::make_unique<LoppelayService>();
-    LoppelayService& svc = *entry->service;
+    entry->service = std::make_unique<LoppeRelayService>();
+    LoppeRelayService& svc = *entry->service;
     if (demo) svc.SetPeerSource(std::make_unique<LocalPeerSource>());
     else      svc.SetPeerSource(std::make_unique<LanPeerSource>());
     svc.SetInboxDir(entry->info.inboxDir);
@@ -197,7 +197,7 @@ bool LoppelayGroups::StartGroup(const std::string& tag, const std::string& name,
     return true;
 }
 
-bool LoppelayGroups::AddGroup(const std::string& name, const std::string& password,
+bool LoppeRelayGroups::AddGroup(const std::string& name, const std::string& password,
                            const std::string& baseInbox, std::string* error)
 {
     std::string reason;
@@ -248,7 +248,7 @@ bool LoppelayGroups::AddGroup(const std::string& name, const std::string& passwo
     return true;
 }
 
-bool LoppelayGroups::RemoveGroup(const std::string& groupId)
+bool LoppeRelayGroups::RemoveGroup(const std::string& groupId)
 {
     for (auto it = groups_.begin(); it != groups_.end(); ++it) {
         if ((*it)->info.id != groupId) continue;
@@ -262,7 +262,7 @@ bool LoppelayGroups::RemoveGroup(const std::string& groupId)
 
 // 组配置：每组 id / name / key 三行，共享组多一行 shared=1。key 是 PBKDF2
 // 派生密钥——拿到它可以加入这个组，但反推不出密码；「不可逆保存」落在这。
-void LoppelayGroups::SaveConfig()
+void LoppeRelayGroups::SaveConfig()
 {
     if (configPath_.empty()) return;
     std::ostringstream out;
@@ -283,7 +283,7 @@ void LoppelayGroups::SaveConfig()
     f << out.str();
 }
 
-void LoppelayGroups::LoadGroups(bool demo)
+void LoppeRelayGroups::LoadGroups(bool demo)
 {
     if (configPath_.empty()) return;
     std::ifstream f(util::PathFromUtf8(configPath_), std::ios::binary);
@@ -344,7 +344,7 @@ void LoppelayGroups::LoadGroups(bool demo)
     if (restored > 0) NotifyGroupList();
 }
 
-void LoppelayGroups::WireGroup(LoppelayService& service, const std::string& groupId)
+void LoppeRelayGroups::WireGroup(LoppeRelayService& service, const std::string& groupId)
 {
     service.devices().AddListener([this] { if (onDevices_) onDevices_(); });
     service.transfers().AddListener([this] { if (onDevices_) onDevices_(); });
@@ -357,7 +357,7 @@ void LoppelayGroups::WireGroup(LoppelayService& service, const std::string& grou
                                           const std::string& peerName) {
         if (!onRequest_) {
             // 没有界面监听者：默认放行，别让对方干等
-            if (LoppelayService* svc = this->service(groupId))
+            if (LoppeRelayService* svc = this->service(groupId))
                 svc->AnswerRequest(peerId, offer.id, true, std::string());
             return;
         }
@@ -370,30 +370,30 @@ void LoppelayGroups::WireGroup(LoppelayService& service, const std::string& grou
     });
 }
 
-void LoppelayGroups::SetUiPost(IPeerSource::UiPost post)
+void LoppeRelayGroups::SetUiPost(IPeerSource::UiPost post)
 {
     uiPost_ = post;
     for (auto& g : groups_) g->service->SetUiPost(post);
 }
 
-void LoppelayGroups::StartAll()
+void LoppeRelayGroups::StartAll()
 {
     for (auto& g : groups_) g->service->Start();
     started_ = true;
 }
 
-void LoppelayGroups::StopAll()
+void LoppeRelayGroups::StopAll()
 {
     for (auto& g : groups_) g->service->Stop();
     started_ = false;
 }
 
-void LoppelayGroups::RefreshDiscovery()
+void LoppeRelayGroups::RefreshDiscovery()
 {
     for (auto& g : groups_) g->service->RefreshDiscovery();
 }
 
-std::vector<GroupInfo> LoppelayGroups::groups() const
+std::vector<GroupInfo> LoppeRelayGroups::groups() const
 {
     std::vector<GroupInfo> out;
     out.reserve(groups_.size());
@@ -406,7 +406,7 @@ std::vector<GroupInfo> LoppelayGroups::groups() const
     return out;
 }
 
-const GroupInfo* LoppelayGroups::findGroup(const std::string& groupId) const
+const GroupInfo* LoppeRelayGroups::findGroup(const std::string& groupId) const
 {
     for (const auto& g : groups_) {
         if (g->info.id == groupId) return &g->info;
@@ -414,7 +414,7 @@ const GroupInfo* LoppelayGroups::findGroup(const std::string& groupId) const
     return nullptr;
 }
 
-std::vector<SendTarget> LoppelayGroups::sendTargets() const
+std::vector<SendTarget> LoppeRelayGroups::sendTargets() const
 {
     std::vector<SendTarget> out;
     for (const auto& g : groups_) {
@@ -465,7 +465,7 @@ std::vector<SendTarget> LoppelayGroups::sendTargets() const
     return out;
 }
 
-LoppelayService* LoppelayGroups::service(const std::string& groupId) const
+LoppeRelayService* LoppeRelayGroups::service(const std::string& groupId) const
 {
     for (const auto& g : groups_) {
         if (g->info.id == groupId) return g->service.get();
@@ -473,7 +473,7 @@ LoppelayService* LoppelayGroups::service(const std::string& groupId) const
     return nullptr;
 }
 
-LoppelayService* LoppelayGroups::defaultService() const
+LoppeRelayService* LoppeRelayGroups::defaultService() const
 {
     for (const auto& g : groups_) {
         if (g->info.shared) return g->service.get();
@@ -481,7 +481,7 @@ LoppelayService* LoppelayGroups::defaultService() const
     return groups_.empty() ? nullptr : groups_.front()->service.get();
 }
 
-std::vector<transport::TransferJob> LoppelayGroups::allJobs() const
+std::vector<transport::TransferJob> LoppeRelayGroups::allJobs() const
 {
     std::vector<transport::TransferJob> out;
     for (const auto& g : groups_) {
@@ -502,46 +502,46 @@ std::vector<transport::TransferJob> LoppelayGroups::allJobs() const
     return out;
 }
 
-transport::ClipboardSync* LoppelayGroups::clipboard() const
+transport::ClipboardSync* LoppeRelayGroups::clipboard() const
 {
-    LoppelayService* svc = defaultService();
+    LoppeRelayService* svc = defaultService();
     return svc ? svc->clipboard() : nullptr;
 }
 
-void LoppelayGroups::SetOnGroupListChanged(GroupListChanged handler)
+void LoppeRelayGroups::SetOnGroupListChanged(GroupListChanged handler)
 {
     onGroupList_ = std::move(handler);
 }
 
-void LoppelayGroups::SetOnDevicesChanged(GroupListChanged handler)
+void LoppeRelayGroups::SetOnDevicesChanged(GroupListChanged handler)
 {
     onDevices_ = std::move(handler);
 }
 
-void LoppelayGroups::SetOnRequest(RequestHandler handler)
+void LoppeRelayGroups::SetOnRequest(RequestHandler handler)
 {
     onRequest_ = std::move(handler);
 }
 
-void LoppelayGroups::SetOnPeerVerified(VerifiedHandler handler)
+void LoppeRelayGroups::SetOnPeerVerified(VerifiedHandler handler)
 {
     onVerified_ = std::move(handler);
 }
 
-bool LoppelayGroups::AnswerRequest(const std::string& groupId, const std::string& peerId,
+bool LoppeRelayGroups::AnswerRequest(const std::string& groupId, const std::string& peerId,
                                 const std::string& jobId, bool ok, const std::string& reason)
 {
-    LoppelayService* svc = service(groupId);
+    LoppeRelayService* svc = service(groupId);
     return svc ? svc->AnswerRequest(peerId, jobId, ok, reason) : false;
 }
 
-std::string LoppelayGroups::deviceName() const
+std::string LoppeRelayGroups::deviceName() const
 {
     return deviceName_;
 }
 
 // 改名只换昵称：所有组广播新名字，id 不变（id 来自 tag+uid，见 lopperelay_service）。
-void LoppelayGroups::SetDeviceName(const std::string& name)
+void LoppeRelayGroups::SetDeviceName(const std::string& name)
 {
     if (name.empty() || name == deviceName_) return;
     deviceName_ = name;
@@ -550,7 +550,7 @@ void LoppelayGroups::SetDeviceName(const std::string& name)
     NotifyGroupList();
 }
 
-void LoppelayGroups::NotifyGroupList()
+void LoppeRelayGroups::NotifyGroupList()
 {
     if (onGroupList_) onGroupList_();
 }

@@ -24,7 +24,7 @@ build/               构建产物（loppe-cli 生成，别手改）
 ## 构建 / 运行
 
 ```bash
-loppe-cli build . Debug          # 产物 build/Debug/lopperelay_desktop.exe
+loppe-cli build . Debug          # 产物 build/Debug/LoppeRelay.exe
 loppe-cli build . Release        # 无控制台窗口
 loppe-cli config . Debug         # 只解析构建脚本、打印清单，不编译
 ```

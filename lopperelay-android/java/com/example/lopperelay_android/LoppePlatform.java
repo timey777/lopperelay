@@ -68,9 +68,9 @@ public final class LoppePlatform {
 
     /**
      * 用系统"打开方式"打开收件目录里的文件。路径必须是收件根目录
-     * （外部私有目录下的 Loppelay/）之内——外面的直接忽略，不进 Intent。
+     * （外部私有目录下的 LoppeRelay/）之内——外面的直接忽略，不进 Intent。
      * 收件目录是应用私有目录，其他应用读不到 file:// 路径，所以走
-     * LoppelayFileProvider 的 content://（目标应用拿临时读权限）。
+     * LoppeRelayFileProvider 的 content://（目标应用拿临时读权限）。
      */
     public static void openFile(String path) {
         if (appContext == null || path == null || path.isEmpty()) {
@@ -81,7 +81,7 @@ public final class LoppePlatform {
             if (external == null) {
                 external = new File(appContext.getFilesDir(), "..");
             }
-            final File root = new File(external, "Loppelay").getCanonicalFile();
+            final File root = new File(external, "LoppeRelay").getCanonicalFile();
             final File target = new File(path).getCanonicalFile();
             final String rootPath = root.getPath();
             if (!target.getPath().startsWith(rootPath + File.separator)) {
@@ -89,11 +89,11 @@ public final class LoppePlatform {
             }
 
             final String relative = target.getPath().substring(rootPath.length() + 1);
-            final Uri uri = Uri.parse("content://" + LoppelayFileProvider.AUTHORITY + "/inbox/")
+            final Uri uri = Uri.parse("content://" + LoppeRelayFileProvider.AUTHORITY + "/inbox/")
                     .buildUpon().appendPath(relative).build();
 
             final Intent intent = new Intent(Intent.ACTION_VIEW);
-            intent.setDataAndType(uri, LoppelayFileProvider.mimeOf(target.getName()));
+            intent.setDataAndType(uri, LoppeRelayFileProvider.mimeOf(target.getName()));
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
                     | Intent.FLAG_ACTIVITY_NEW_TASK);
             // 安装器会把 Intent 再转一手（PackageInstaller），只靠 flag 时读权限常在中途丢掉，
@@ -106,7 +106,7 @@ public final class LoppePlatform {
     }
 
     /**
-     * 用系统"文件"打开共享目录（收件目录）。文件落在 Android/data/<包>/files/Loppelay 下面，
+     * 用系统"文件"打开共享目录（收件目录）。文件落在 Android/data/<包>/files/LoppeRelay 下面，
      * 文件管理器不会自己往这里带路，所以借 ExternalStorageProvider 的 document URI 直接定位：
      *   content://com.android.externalstorage.documents/document/primary%3AAndroid%2Fdata%2F…
      * 只认系统 Files（com.google.android.documentsui）——别的应用也接这个 MIME，点名就不用弹
@@ -121,7 +121,7 @@ public final class LoppePlatform {
             if (external == null) {
                 return;
             }
-            final File root = new File(external, "Loppelay").getCanonicalFile();
+            final File root = new File(external, "LoppeRelay").getCanonicalFile();
             final File target = new File(path).getCanonicalFile();
             final String rootPath = root.getPath();
             if (!target.getPath().equals(rootPath)

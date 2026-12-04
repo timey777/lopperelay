@@ -49,7 +49,7 @@ void DeviceRegistry::Upsert(const Device& device)
     for (std::size_t i = 0; i < devices_.size(); ++i) {
         if (devices_[i].id() != device.id()) continue;
 
-        // 更新时保住本机标记：self 只有 LoppelayService 知道，发现层不该覆盖它
+        // 更新时保住本机标记：self 只有 LoppeRelayService 知道，发现层不该覆盖它
         const bool wasSelf = devices_[i].isSelf();
         devices_[i] = device;
         if (wasSelf) devices_[i].MarkSelf();

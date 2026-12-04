@@ -196,6 +196,27 @@ public:
         pendingPresent_.store(true);
         syncTextInputStateWithPlatform();
         __android_log_print(ANDROID_LOG_INFO, kLogTag, "template runtime initialized");
+        // 冷启动时系统分享的 intent 可能早于 scene：把缓存的待发文件补交给场景
+        FlushSharedFiles();
+    }
+
+    // 系统分享：scene 可能还没建（冷启动早到），先缓存；建好后回 UI 线程弹选设备面板。
+    void onSharedFile(std::string path) {
+        if (path.empty()) return;
+        pendingSharedFiles_.push_back(std::move(path));
+        FlushSharedFiles();
+    }
+
+    void FlushSharedFiles() {
+        if (!initialized_ || !scene_ || pendingSharedFiles_.empty()) return;
+        // 一次 picked 多份就排队弹；逐个 post，避免同一次派发里重挂弹窗
+        auto paths = std::move(pendingSharedFiles_);
+        pendingSharedFiles_.clear();
+        for (auto& path : paths) {
+            loppe::UiDispatcher::instance().post([scene = scene_, path = std::move(path)] {
+                scene->OnSharedFile(path);
+            });
+        }
     }
 
     void onSurfaceCreated() {
@@ -466,6 +487,8 @@ private:
     bool lastTextInputActive_ = false;
     bool lastTextInputMultiline_ = false;
     std::atomic<bool> pendingPresent_{false};
+    // 系统分享：scene 就绪前缓存的待发文件绝对路径
+    std::vector<std::string> pendingSharedFiles_;
 
     std::unique_ptr<IGraphicsContext> graphicsContext_;
     std::unique_ptr<loppe::Renderer> renderer_;
@@ -545,6 +568,10 @@ bool AndroidRuntime::isTextInputMultiline() const {
 
 bool AndroidRuntime::handleBackPressed() {
     return runtimeImpl().handleBackPressed();
+}
+
+void AndroidRuntime::onSharedFile(std::string path) {
+    runtimeImpl().onSharedFile(std::move(path));
 }
 
 }  // namespace app

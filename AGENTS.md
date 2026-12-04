@@ -46,8 +46,8 @@ loppe-cli setup .                        # 只打包：捡上面两份 + ui/
 自检（改完 UI / core 先跑这个，比手动开窗快）：
 
 ```
-build/Debug/lopperelay_desktop.exe --selftest    # 纯无头：哈希/KDF 对标准向量，打印 tag 与指纹
-build/Debug/lopperelay_desktop.exe --check       # 开窗→装场景→立刻退出，验证 .lui 能解析
+build/Debug/LoppeRelay.exe --selftest    # 纯无头：哈希/KDF 对标准向量，打印 tag 与指纹
+build/Debug/LoppeRelay.exe --check       # 开窗→装场景→立刻退出，验证 .lui 能解析
 ```
 
 ## 写界面前先读这两份
@@ -130,14 +130,14 @@ build/Debug/lopperelay_desktop.exe --check       # 开窗→装场景→立刻�
 - 界面 `assets/ui/main.lui`；`setup()` 里 `LoadAndroidAssetText("ui/main.lui")` 读文本 → 解析 → 交给引擎。
 - core 的源码在这里**直接编**（`sources` 里带 `../lopperelay-core/src/**.cpp`），与桌面共用一份、不会漂移。
 - 装设备 / 看日志：
-  `adb install -r build/Debug/lopperelay_android.apk`、`adb logcat -s LoppeAppPlatform LoppeAppRuntime LoppeAppScene`。
+  `adb install -r build/Debug/LoppeRelay.apk`、`adb logcat -s LoppeAppPlatform LoppeAppRuntime LoppeAppScene`。
 - 手机竖屏放不下左右分栏，主区改成**上下两块**，和桌面两块内容一一对应：
   上「传输历史」= `BuildUnifiedStreamDsl`（收到 + 发出的按时间混排，带进度），下「共享目录」= `BuildInboxFilesDsl`；
   两个容器都 `flex-grow:1` + `overflow-y:scroll`，各自滚，互不挤。
 - **目录只认共享组**：`groups_.defaultService()->inboxDir()`（与桌面同一个目录），不扫 `baseInbox` 全树 ——
   自建组的收件是各自隔离的，不在这里露面。
 - **"打开目录"（`#btn-open-dir`）把共享目录整块交给系统"文件"**，拷走/安装/转发都在文件管理器里做。
-  收件目录在 `Android/data/<包>/files/Loppelay/<身份 tag>` 下，文件管理器不会自己往这儿带路，
+  收件目录在 `Android/data/<包>/files/LoppeRelay/<身份 tag>` 下，文件管理器不会自己往这儿带路，
   只能借 ExternalStorageProvider 的目录 URI 直接点名 DocumentsUI：
   `content://com.android.externalstorage.documents/document/primary%3AAndroid%2Fdata%2F…`。
   三个坑（都会变成"点了没反应"）：① 必须 `setComponent(com.google.android.documentsui /
@@ -152,12 +152,19 @@ build/Debug/lopperelay_desktop.exe --check       # 开窗→装场景→立刻�
   点"删"要 `ev.stopPropagation = true`，否则会冒泡到行把文件一起打开。
 - 列表/历史/设备三块都靠 `onFrame` 里 1.5 秒节流 + DSL 签名比对（`lastRowsDsl_` / `lastStreamDsl_` /
   `lastFilesDsl_`）：传输进度和外部落盘不会都伴随回调，没签名比对就会每 1.5 秒无脑重挂（行上的手指会被抽走）。
+- **安卓上枚举网卡不能走 ioctl**：`interface_info.cpp` 的 `/sys/class/net + ioctl(SIOCGIFADDR)` 老
+  路在新系统上会被 SELinux 的 socket ioctl 白名单拦掉，枚举出来是**空**——现象很隐蔽：组播能发
+  （走"任意网卡"兜底，所以桌面能看见手机），但既不加组（收不到别人的组播名片）也不扫网段
+  （从不发单播询问），**手机永远看不见别人**。修法：安卓分支运行时 `dlsym` 取 `getifaddrs`
+  （bionic API 24+，走 netlink，应用域放行；minSdk 21 不能直接链接），取不到才退回老路；
+  两条路全空时打 `LoppeDisco` 的 logcat 警告。排查这类问题先对比两端的
+  `LOPPERELAY_DISCO_LOG` 统计行：桌面"收 x/0"里询问恒为 0，就是对方没在扫。
 - **收到的 `.apk` 要能安装**：清单里必须有 `android.permission.REQUEST_INSTALL_PACKAGES`，
   否则把 APK 交给安装器会被直接拒绝（MIUI 上提示"没有权限安装"，看着像文件的锅，其实是调用方缺声明）；
   `LoppePlatform.openFile` 还要把 `content://` 同时塞进 `ClipData`，安装器二次转发时才不丢读权限。
   真机首次安装仍需用户在"安装未知应用"里放行 lopperelay，之后 MIUI 还有 ICP 备案提示要手动"继续安装"。
-- 收件目录的真名不是"共享"：`SafeDirName(name, tag)` 落的是**身份 tag 前缀**（如 `Loppelay/201B/`），
-  `Loppelay/共享/` 只是早期残留。往真机塞测试文件要放对目录，否则界面看不到。
+- 收件目录的真名不是"共享"：`SafeDirName(name, tag)` 落的是**身份 tag 前缀**（如 `LoppeRelay/201B/`），
+  `LoppeRelay/共享/` 只是早期残留。往真机塞测试文件要放对目录，否则界面看不到。
 - **设备列表必须挂在这个时钟上**：`sendTargets()` 只返回 `verifiedPeers()`，而"已认证"是 TCP 握手之后才完成的
   ——那时发现列表早已稳定、`SetOnDevicesChanged` 不会再回调一次。只订发现回调的话，列表会永远停在上一次的
   空状态（现象：桌面明明在线、两端 tag 相同、TCP 都 ESTABLISHED 了，手机上还是"还没有发现设备"）。
@@ -201,12 +208,12 @@ build/Debug/lopperelay_desktop.exe --check       # 开窗→装场景→立刻�
   指数退避，听到回应拉回 hot。**别把 `/16` 之类的宽掩码整段扫**，会退化成"该地址所在的 /24"。
 - 默认节奏是**心跳 40 秒 / 过期 2 分钟 / 抹掉 3 分钟 / 抖动 ±20%**：1 秒一次会让手机射频一直醒着。首次发现不靠心跳
   ——新来的立刻自报，我们听到新面孔也单播回一张名片；自己看别人靠探测。
-  界面上的"搜索"按钮（`#btn-search-devices` → `LoppelayGroups::RefreshDiscovery()`）
+  界面上的"搜索"按钮（`#btn-search-devices` → `LoppeRelayGroups::RefreshDiscovery()`）
   走 `IPeerSource::Refresh()`，让后台线程立刻重播 + 重扫，不重绘界面。
 - **"对端关机立刻置灰"靠会话层，不靠心跳**：心跳 40 秒、过期 2 分钟，等它太钝。
   断线有三条来源，最终都会让 `session->open()` 变 false（FIN / TCP 保活判死 / 写失败），
   `PeerLink::ServiceLoop` 里每 500ms `ReapDeadSessions()` 把这种会话清出表并回调 `onSessionLost`；
-  `LoppelayService` 再经 `IPeerSource::OnSessionState(peerId,false)` 落到发现层的 `online` 标记。
+  `LoppeRelayService` 再经 `IPeerSource::OnSessionState(peerId,false)` 落到发现层的 `online` 标记。
   握手成功反向来一次（`true`），所以对端重启会自己变回绿。
   - 保活在 `net/socket_platform.h` 的 `EnableKeepAlive()`（Windows `SIO_KEEPALIVE_VALS`，
     Linux `TCP_KEEPIDLE/INTVL/CNT`），拨号和 accept 两条路都开。**不开就永远等不到**拔网线/断电的断线：

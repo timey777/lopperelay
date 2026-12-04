@@ -96,6 +96,11 @@ Java_com_example_lopperelay_1android_NativeBridge_handleBackPressed(JNIEnv*, jcl
     return app::AndroidRuntime::Instance().handleBackPressed() ? JNI_TRUE : JNI_FALSE;
 }
 
+extern "C" JNIEXPORT void JNICALL
+Java_com_example_lopperelay_1android_NativeBridge_onSharedFile(JNIEnv* env, jclass, jstring path) {
+    app::AndroidRuntime::Instance().onSharedFile(jstringToUtf8(env, path));
+}
+
 jint JNI_OnLoad(JavaVM* vm, void*) {
     app::InitializeJavaVm(vm);
     return JNI_VERSION_1_6;

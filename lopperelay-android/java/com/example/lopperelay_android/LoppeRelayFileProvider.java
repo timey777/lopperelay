@@ -21,9 +21,9 @@ import java.io.IOException;
  * （loppe-cli 的 aapt2 link 不带资源目录），这个 Provider 零资源文件即可注册。
  *
  * URI 形如 content://com.example.lopperelay_android.files/inbox/<相对路径>，
- * 只允许解析到收件根目录（外部私有目录下的 Loppelay/）之内，越界一律拒绝。
+ * 只允许解析到收件根目录（外部私有目录下的 LoppeRelay/）之内，越界一律拒绝。
  */
-public final class LoppelayFileProvider extends ContentProvider {
+public final class LoppeRelayFileProvider extends ContentProvider {
     public static final String AUTHORITY = "com.example.lopperelay_android.files";
     private static final String SEGMENT_INBOX = "inbox";
 
@@ -32,13 +32,13 @@ public final class LoppelayFileProvider extends ContentProvider {
         return true;
     }
 
-    /** 收件根目录。和 MainActivity 传给 native 的 filesDir/Loppelay 是同一个地方。 */
+    /** 收件根目录。和 MainActivity 传给 native 的 filesDir/LoppeRelay 是同一个地方。 */
     private File rootDir() {
         File external = getContext().getExternalFilesDir(null);
         if (external == null) {
             external = getContext().getFilesDir();
         }
-        return new File(external, "Loppelay");
+        return new File(external, "LoppeRelay");
     }
 
     /** inbox/<相对路径> → 真实文件；路径逃出收件根目录就拒绝。 */

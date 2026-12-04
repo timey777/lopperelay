@@ -9,13 +9,20 @@
 loppe-cli build . Debug      # 或 Release
 ```
 
-产物：**`build/Debug/lopperelay_android.apk`**（Release = `build/Release/lopperelay_android.apk`），同目录还有
+产物：**`build/Debug/LoppeRelay.apk`**（Release = `build/Release/LoppeRelay.apk`），同目录还有
 `liblopperelay_android.so` 与中间件。Debug / Release 各用各的目录，互不覆盖；
 Debug 不优化（便于调试），Release 优化并去掉断言。
 
 构建过程全部由 loppe-cli 自己跑：交叉编译 native → `aapt2` → `javac` → `d8` → `zipalign` →
 `apksigner`。工具链（clang / sysroot / aapt2 / android.jar）取自
 `<loppe 安装目录>/toolchain/android`，JDK 取自 `<loppe 安装目录>/jdk`（安装包自带）。
+
+## 启动器图标
+
+`res/` 是 res 资源目录（build.lpj 里的 `res = res`），build.lpj 打包时整目录编进 APK。
+清单里 `android:icon="@mipmap/ic_launcher"` 指向 `res/mipmap-*/ic_launcher.png`。
+换图标：把新的 `ic_launcher.png` 放进各 `mipmap-<密度>/`（48/72/96/144/192px），
+自适应图标的前景/分层在 `res/mipmap-anydpi-v26/ic_launcher.xml`。
 
 ## Release 签名
 
@@ -122,8 +129,8 @@ resourceManager.setDefaultFont("AppFont", 14.0f);
 ## 安装 / 看日志（不是 build 动作）
 
 ```
-adb install -r build/Debug/lopperelay_android.apk
-# Release 包：adb install -r build/Release/lopperelay_android.apk
+adb install -r build/Debug/LoppeRelay.apk
+# Release 包：adb install -r build/Release/LoppeRelay.apk
 # 应用日志：native 侧 tag 固定为下面三个（**不是工程名**；`adb logcat -s lopperelay_android` 会什么都看不到）
 adb logcat -s LoppeAppPlatform LoppeAppRuntime LoppeAppScene
 # 引擎日志（LOPPE_LOG/WARN/ERROR）：引擎在 Android 上直写 logcat（tag Loppe）

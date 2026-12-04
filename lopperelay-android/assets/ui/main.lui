@@ -1,6 +1,6 @@
 @version(1.0)
 
-/* Loppelay 安卓端 · 最小可用界面
+/* LoppeRelay 安卓端 · 最小可用界面
    和桌面端同一套配色与同一份卡片结构（都由 BuildDeviceRowsDsl 生成），
    区别只有两处：卡片竖排（手机没有横向空间）、触控尺寸放大一号。
    和桌面端一样不放说明性文字：身份在顶栏，谁在线看卡片右边的点。 */
@@ -145,7 +145,7 @@
 panel(id="root", class="app") {
     panel(class="toolbar") {
         panel(class="mark") { panel(class="mark-dot") },
-        text(class="brand", value="Loppelay"),
+        text(class="brand", value="LoppeRelay"),
         panel(class="fill"),
         text(id="lb-identity", class="idchip", value="身份 ----"),
         panel(id="btn-settings", class="setbtn") { text(class="setbtn-t", value="设置") }
