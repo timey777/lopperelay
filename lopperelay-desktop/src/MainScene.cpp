@@ -243,6 +243,24 @@ ui::Rect ScreenRect(const std::shared_ptr<AbstractControl>& control)
 
 }  // namespace
 
+// 顶栏可点击控件的实测 x 区段。宿主（AppDelegate::IsCaptionArea）把顶栏当系统
+// 拖拽区，豁免范围从这取——以前写死 [150,215]，布局一挪按钮就被拖拽吞掉点击。
+std::vector<std::pair<double, double>> AppMainScene::TitlebarButtonSpans() const
+{
+    static const char* const kIds[] = { "btn-settings", "btn-min", "btn-close" };
+    std::vector<std::pair<double, double>> spans;
+    auto* manager = const_cast<AppMainScene*>(this)->getControlManager();
+    if (manager == nullptr) return spans;
+    for (const char* id : kIds) {
+        auto control = manager->findControlById(id);
+        if (!control) continue;
+        const ui::Rect r = ScreenRect(control);
+        if (r.width <= 0 || r.height <= 0) continue;
+        spans.emplace_back(static_cast<double>(r.x), static_cast<double>(r.width));
+    }
+    return spans;
+}
+
 bool AppMainScene::setup()
 {
     std::string source;
