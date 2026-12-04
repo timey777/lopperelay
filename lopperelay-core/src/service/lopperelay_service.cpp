@@ -38,18 +38,18 @@ std::string MakeSelfId(const std::string& tag, const std::string& uid)
 
 }  // namespace
 
-LoppelayService::LoppelayService()
+LoppeRelayService::LoppeRelayService()
     : source_(new LanPeerSource())
 {
 }
 
-LoppelayService::~LoppelayService()
+LoppeRelayService::~LoppeRelayService()
 {
     Stop();
     identity_.Clear();
 }
 
-bool LoppelayService::SignIn(const std::string& deviceName, const std::string& password,
+bool LoppeRelayService::SignIn(const std::string& deviceName, const std::string& password,
                           std::string* error)
 {
     std::string reason;
@@ -67,7 +67,7 @@ bool LoppelayService::SignIn(const std::string& deviceName, const std::string& p
     return SignInWithIdentity(deviceName, next, error);
 }
 
-bool LoppelayService::SignInWithIdentity(const std::string& deviceName,
+bool LoppeRelayService::SignInWithIdentity(const std::string& deviceName,
                                       Identity ident, std::string* error)
 {
     if (!ident.valid()) {
@@ -94,7 +94,7 @@ bool LoppelayService::SignInWithIdentity(const std::string& deviceName,
     return true;
 }
 
-void LoppelayService::SignOut()
+void LoppeRelayService::SignOut()
 {
     Stop();
     registry_.ClearPeers();
@@ -104,7 +104,7 @@ void LoppelayService::SignOut()
     deviceName_.clear();
 }
 
-void LoppelayService::SetDeviceName(const std::string& name)
+void LoppeRelayService::SetDeviceName(const std::string& name)
 {
     if (name.empty() || name == deviceName_) return;
     deviceName_ = name;
@@ -114,18 +114,18 @@ void LoppelayService::SetDeviceName(const std::string& name)
     PublishSelf();
 }
 
-void LoppelayService::SetUiPost(IPeerSource::UiPost post)
+void LoppeRelayService::SetUiPost(IPeerSource::UiPost post)
 {
     uiPost_ = post;
     if (source_) source_->SetUiPost(post);
 }
 
-void LoppelayService::SetInboxDir(const std::string& dir)
+void LoppeRelayService::SetInboxDir(const std::string& dir)
 {
     inboxDir_ = dir;
 }
 
-std::string LoppelayService::SendFile(const std::string& path, const std::string& peerId,
+std::string LoppeRelayService::SendFile(const std::string& path, const std::string& peerId,
                                    const std::string& peerName)
 {
     if (path.empty() || peerId.empty()) return std::string();
@@ -140,7 +140,7 @@ std::string LoppelayService::SendFile(const std::string& path, const std::string
     return transfers_.Enqueue(path, peerId, name);
 }
 
-void LoppelayService::SetPeerSource(std::unique_ptr<IPeerSource> source)
+void LoppeRelayService::SetPeerSource(std::unique_ptr<IPeerSource> source)
 {
     const bool wasStarted = started_;
     Stop();
@@ -148,12 +148,12 @@ void LoppelayService::SetPeerSource(std::unique_ptr<IPeerSource> source)
     if (wasStarted) Start();
 }
 
-const char* LoppelayService::peerSourceKind() const
+const char* LoppeRelayService::peerSourceKind() const
 {
     return source_ ? source_->Kind() : "无";
 }
 
-void LoppelayService::Start()
+void LoppeRelayService::Start()
 {
     if (started_ || !identity_.valid()) return;
 
@@ -176,7 +176,7 @@ void LoppelayService::Start()
     transfers_.SetOnRequest(onRequest_);
     if (transfers_.config().inboxDir.empty()) {
         transport::TransferService::Config cfg;
-        cfg.inboxDir = inboxDir_.empty() ? std::string("Loppelay") : inboxDir_;
+        cfg.inboxDir = inboxDir_.empty() ? std::string("LoppeRelay") : inboxDir_;
         cfg.groupId = groupId_;
         cfg.groupName = groupName_;
         transfers_.Configure(cfg);
@@ -208,7 +208,7 @@ void LoppelayService::Start()
     started_ = true;
 }
 
-void LoppelayService::Stop()
+void LoppeRelayService::Stop()
 {
     if (!started_) return;
 
@@ -226,33 +226,33 @@ void LoppelayService::Stop()
     started_ = false;
 }
 
-int LoppelayService::ListenPort() const
+int LoppeRelayService::ListenPort() const
 {
     return link_ ? link_->port() : 0;
 }
 
-void LoppelayService::RefreshDiscovery()
+void LoppeRelayService::RefreshDiscovery()
 {
     if (source_) source_->Refresh();
 }
 
-void LoppelayService::Offer(const link::PeerCard& card, const std::string& host, int port)
+void LoppeRelayService::Offer(const link::PeerCard& card, const std::string& host, int port)
 {
     if (link_) link_->WantPeer(card, host, port);
 }
 
-std::vector<link::PeerCard> LoppelayService::verifiedPeers() const
+std::vector<link::PeerCard> LoppeRelayService::verifiedPeers() const
 {
     return link_ ? link_->Sessions() : std::vector<link::PeerCard>();
 }
 
-void LoppelayService::SetOnPeerVerified(VerifiedHandler handler)
+void LoppeRelayService::SetOnPeerVerified(VerifiedHandler handler)
 {
     onVerified_ = handler;
     InstallLinkCallbacks();   // 别直接 SetOnVerified：那会把"顺手通知发现层"那半截覆盖掉
 }
 
-void LoppelayService::InstallLinkCallbacks()
+void LoppeRelayService::InstallLinkCallbacks()
 {
     if (!link_) return;
 
@@ -270,7 +270,7 @@ void LoppelayService::InstallLinkCallbacks()
     });
 }
 
-void LoppelayService::ReportReachability(const std::string& peerId, bool reachable)
+void LoppeRelayService::ReportReachability(const std::string& peerId, bool reachable)
 {
     if (peerId.empty()) return;
 
@@ -290,19 +290,19 @@ void LoppelayService::ReportReachability(const std::string& peerId, bool reachab
     }
 }
 
-void LoppelayService::SetOnRequest(RequestHandler handler)
+void LoppeRelayService::SetOnRequest(RequestHandler handler)
 {
     onRequest_ = handler;
     transfers_.SetOnRequest(handler);
 }
 
-bool LoppelayService::AnswerRequest(const std::string& peerId, const std::string& jobId,
+bool LoppeRelayService::AnswerRequest(const std::string& peerId, const std::string& jobId,
                                  bool ok, const std::string& reason)
 {
     return transfers_.AnswerRequest(peerId, jobId, ok, reason);
 }
 
-void LoppelayService::PublishSelf()
+void LoppeRelayService::PublishSelf()
 {
     Device self(selfId_, deviceName_, HostPlatform(), true);
     self.MarkSelf();

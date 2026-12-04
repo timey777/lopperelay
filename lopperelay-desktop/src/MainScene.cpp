@@ -128,10 +128,10 @@ std::string DefaultInboxDir()
     if (home != nullptr && *home != '\0') {
         const std::filesystem::path base(home);
         const std::filesystem::path downloads = base / "Downloads";
-        if (std::filesystem::is_directory(downloads, ec)) return (downloads / "Loppelay").string();
-        return (base / "Loppelay").string();
+        if (std::filesystem::is_directory(downloads, ec)) return (downloads / "LoppeRelay").string();
+        return (base / "LoppeRelay").string();
     }
-    return (std::filesystem::current_path(ec) / "Loppelay").string();
+    return (std::filesystem::current_path(ec) / "LoppeRelay").string();
 }
 
 #if defined(_WIN32)
@@ -264,7 +264,7 @@ bool AppMainScene::setup()
         return false;
     }
 
-    // 收件根目录下按组分目录；模型用 LoppelayGroups 同时跑多个身份
+    // 收件根目录下按组分目录；模型用 LoppeRelayGroups 同时跑多个身份
     const std::string baseInbox = options_.inboxDir.empty() ? DefaultInboxDir() : options_.inboxDir;
     groups_.SetUiPost([](std::function<void()> task) {
         UiDispatcher::instance().post(std::move(task));
@@ -275,7 +275,8 @@ bool AppMainScene::setup()
         UiDispatcher::instance().post([this] { RefreshDevices(); RefreshTransfers(); });
     });
     groups_.SetOnGroupListChanged([this] {
-        UiDispatcher::instance().post([this] { RefreshSettings(); });
+        // 徽标跟组列表走：删组/加组后默认组的指纹会变，只重建设置页会留旧文本
+        UiDispatcher::instance().post([this] { RefreshSettings(); RefreshDevices(); });
     });
     // 共享组收到发送请求 → 回 UI 线程弹确认框
     groups_.SetOnRequest([this](const lopperelay::IncomingRequest& req) {
@@ -935,7 +936,7 @@ void AppMainScene::QueueDrop(const std::string& path, double x, double y)
 void AppMainScene::SendToTarget(const std::string& groupId, const std::string& peerId,
                                 const std::string& path)
 {
-    lopperelay::LoppelayService* svc = groups_.service(groupId);
+    lopperelay::LoppeRelayService* svc = groups_.service(groupId);
     if (!svc) return;
     std::string peerName;
     for (const auto& t : groups_.sendTargets()) {

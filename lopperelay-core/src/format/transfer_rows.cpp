@@ -17,7 +17,7 @@ constexpr std::size_t kMaxNameChars = 80;
 constexpr std::size_t kMaxPathChars = 26;
 
 // 路径在界面上只当"这是哪个目录"的提示，不需要整条。
-// 取最后两级（Downloads/Loppelay），根目录下的一级目录只取自己（发件箱）。
+// 取最后两级（Downloads/LoppeRelay），根目录下的一级目录只取自己（发件箱）。
 std::string CompactPath(const std::string& full)
 {
     if (full.empty()) return full;

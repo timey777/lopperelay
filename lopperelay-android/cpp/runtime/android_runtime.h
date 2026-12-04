@@ -27,6 +27,9 @@ public:
     bool isTextInputActive() const;
     bool isTextInputMultiline() const;
     bool handleBackPressed();
+    // 系统分享：分享进来的文件已落盘到绝对路径。scene 可能还没建（冷启动），
+    // 这里先缓存，等 init() 里 scene 就绪后回到 UI 线程交给它弹"选择接收方"。
+    void onSharedFile(std::string path);
 
 private:
     AndroidRuntime() = default;

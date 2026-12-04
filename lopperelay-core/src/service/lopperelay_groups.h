@@ -1,15 +1,15 @@
 #pragma once
 // 多组管理：一个进程同时属于多个"密码组"。
 //
-// 背景：原来的 LoppelayService = 一个身份 = 一个密码。现在要"默认共享组 + 自建组
-// 同时在线"，所以用一个管理器持有多个 LoppelayService，每组一个实例：
+// 背景：原来的 LoppeRelayService = 一个身份 = 一个密码。现在要"默认共享组 + 自建组
+// 同时在线"，所以用一个管理器持有多个 LoppeRelayService，每组一个实例：
 //   · 默认共享组（密码 lopperelay-demo-2026）：发文件要先问对方同意；参与系统剪贴板同步。
 //   · 自建组（用户自己的密码）：发文件/剪贴板都免确认；不碰系统剪贴板。
 //
 // 每组独立的：身份（tag）、会话、设备列表、线程池、收件子目录。
 // 同一个人的同一台设备，在不同组里是不同的 id —— 这是对的，组就是隔离边界。
 //
-// 线程约定：本类只在 UI 线程调用（增/删组、读快照）；各组 LoppelayService 内部的
+// 线程约定：本类只在 UI 线程调用（增/删组、读快照）；各组 LoppeRelayService 内部的
 // 后台线程仍旧通过 UiPost 把结果搬回 UI 线程。析构在 UI 线程上 Stop 所有组。
 
 #include <functional>
@@ -56,13 +56,13 @@ struct IncomingRequest {
     transport::FileOffer offer;
 };
 
-class LoppelayGroups {
+class LoppeRelayGroups {
 public:
-    LoppelayGroups();
-    ~LoppelayGroups();
+    LoppeRelayGroups();
+    ~LoppeRelayGroups();
 
-    LoppelayGroups(const LoppelayGroups&) = delete;
-    LoppelayGroups& operator=(const LoppelayGroups&) = delete;
+    LoppeRelayGroups(const LoppeRelayGroups&) = delete;
+    LoppeRelayGroups& operator=(const LoppeRelayGroups&) = delete;
 
     // 组数量上限（含默认共享组）
     static constexpr std::size_t kMaxGroups = 3;
@@ -102,8 +102,8 @@ public:
     std::vector<SendTarget> sendTargets() const;
 
     // 取某组的服务（发文件 / 答请求 / 读剪贴板都要用它）
-    LoppelayService* service(const std::string& groupId) const;
-    LoppelayService* defaultService() const;
+    LoppeRelayService* service(const std::string& groupId) const;
+    LoppeRelayService* defaultService() const;
 
     // ── 聚合的界面数据 ──
     // 所有组的任务汇总，每条已带上 groupId / groupName。
@@ -138,7 +138,7 @@ public:
 private:
     struct Entry;
     void NotifyGroupList();
-    void WireGroup(LoppelayService& service, const std::string& groupId);
+    void WireGroup(LoppeRelayService& service, const std::string& groupId);
 
     // 组配置持久化：一组三行（id/name/key，可选 shared=1），字段 hex 编码，存派生密钥不存密码。
     void SaveConfig();

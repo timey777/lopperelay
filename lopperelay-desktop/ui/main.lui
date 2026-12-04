@@ -1,6 +1,6 @@
 @version(1.0)
 
-/* Loppelay 桌面端 · 主窗口（无边框，标题栏自绘）
+/* LoppeRelay 桌面端 · 主窗口（无边框，标题栏自绘）
 
    版式：标题栏（品牌 + 身份）→ 设备带 → 主区（文件浏览 470 / 动态流 flex）。
 
@@ -286,7 +286,7 @@ panel(id="root", class="app") {
     panel(class="titlebar") {
         panel(class="brand") {
             panel(class="mark") { panel(class="mark-dot") },
-            text(class="brand-t", value="Loppelay")
+            text(class="brand-t", value="LoppeRelay")
         },
         text(id="lb-identity", class="idchip", value="身份 ----"),
         panel(id="btn-settings", class="gearbtn") { text(class="gearbtn-t", value="设置") },

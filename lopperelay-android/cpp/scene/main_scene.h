@@ -25,6 +25,10 @@ public:
     bool setup() override;
     void onControlsSynced(loppe::ResolvedNode* subtreeRoot) override;
 
+    // 系统分享接收：别的 App 分享进来的文件（已由 Java 落盘到绝对路径），
+    // 由 AndroidRuntime 在场景就绪后回 UI 线程调用，弹"选择接收方"面板。
+    void OnSharedFile(const std::string& path);
+
     // 宿主每帧调一次（AndroidRuntime::step）：长按判定要一个"没有事件也会走"的时钟，
     // 收件目录的兜底重扫也搭在这上面（1.5 秒节流）。
     void onFrame();
@@ -50,11 +54,13 @@ private:
     void HideSettings();
     void ShowIncoming(const lopperelay::IncomingRequest& req);
     void HideIncoming();
+    void ShowSharePick(const std::string& path);
+    void HideSharePick();
     void BindActions();
     void SetTextById(const char* id, const std::string& value);
     void SetClassById(const char* id, const char* cls, bool on);
 
-    lopperelay::LoppelayGroups groups_;
+    lopperelay::LoppeRelayGroups groups_;
     loppe::ElementView rowsView_;
     loppe::ElementView streamView_;
     loppe::ElementView filesView_;
@@ -74,6 +80,9 @@ private:
     loppe::ElementView settingsGroupsView_;
     loppe::ElementView pageSettingsView_;   // 设置页（独立 .lui）
     loppe::ElementView pageIncomingView_;   // 收件确认页（独立 .lui）
+    loppe::ElementView pageShareView_;      // 系统分享"选择接收方"页（独立 .lui）
+    std::vector<loppe::ElementView> sharePickViews_;  // 接收方行（每次重挂先清）
+    std::string            sharePath_;      // 当前待发的分享文件绝对路径
     int                  listenerToken_ = 0;
 
     lopperelay::IncomingRequest incoming_;

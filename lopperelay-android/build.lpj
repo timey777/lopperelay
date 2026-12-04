@@ -1,7 +1,7 @@
 # ─────────────────────────────────────────────────────────────────
 # lopperelay_android — Android 工程（平台相关的东西全在 loppe-cli 里，这份文件只描述「是什么」）
 #
-# 构建：loppe-cli build . Debug|Release  →  build/Debug|Release/lopperelay_android.apk
+# 构建：loppe-cli build . Debug|Release  →  build/Debug|Release/LoppeRelay.apk
 #   loppe-cli 自己找工具链（<loppe 安装目录>/toolchain 或 LOPPE_TOOLCHAIN）、
 #   sysroot、aapt2/d8/apksigner、android.jar、JDK，跑完
 #   clang 交叉编译 → aapt2 → javac → d8 → zipalign → apksigner。
@@ -16,10 +16,14 @@ project lopperelay_android
 platform = android
 
 exe lopperelay_android {
+    # 产物名 LoppeRelay（目标名 lopperelay_android 保持不变，--targets=/JNI 靠它）
+    output     = LoppeRelay
     # 包名（Java 包目录 = 它把点号换成斜杠；JNI 符号也由它推）
     package    = com.example.lopperelay_android
     manifest   = AndroidManifest.xml
     assets     = assets
+    # res 资源目录（启动器图标 mipmap-*/ 等）：清单里 android:icon="@mipmap/ic_launcher" 指向它
+    res        = res
     # 最低支持的 Android 版本（minSdk）；target_sdk 决定用哪个 platforms/android-XX/android.jar
     min_api    = 21
     target_sdk = 33
@@ -59,6 +63,6 @@ exe lopperelay_android {
 }
 
 # 装到设备/看日志（**不是 build 动作**）：
-#   adb install -r build/Debug/lopperelay_android.apk
+#   adb install -r build/Debug/LoppeRelay.apk
 #   adb logcat -s LoppeAppPlatform LoppeAppRuntime LoppeAppScene  # 应用日志（tag 不是工程名）
 #   adb logcat -b crash -v threadtime -d                                   # 崩溃（Java 异常 / native tombstone）

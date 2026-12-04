@@ -2,7 +2,7 @@
 // 门面：界面只跟这一个对象打交道，不碰 Identity / Registry / PeerSource 的细节。
 //
 // 组合关系：
-//   LoppelayService
+//   LoppeRelayService
 //     ├── Identity           密码派生的身份
 //     ├── DeviceRegistry     设备列表（观察者）
 //     ├── IPeerSource        设备从哪来（策略，可换）
@@ -23,13 +23,13 @@
 
 namespace lopperelay {
 
-class LoppelayService : public link::IPeerLinkSink {
+class LoppeRelayService : public link::IPeerLinkSink {
 public:
-    LoppelayService();
-    ~LoppelayService();
+    LoppeRelayService();
+    ~LoppeRelayService();
 
-    LoppelayService(const LoppelayService&) = delete;
-    LoppelayService& operator=(const LoppelayService&) = delete;
+    LoppeRelayService(const LoppeRelayService&) = delete;
+    LoppeRelayService& operator=(const LoppeRelayService&) = delete;
 
     // 首次启动就是全部设置：一个名字 + 一个密码。
     // 失败时把原因写进 error（界面直接显示），返回 false。
@@ -78,7 +78,7 @@ public:
     transport::TransferService& transfers() { return transfers_; }
     transport::ClipboardSync*   clipboard() { return clipboard_.get(); }
 
-    // 收件目录。要在 SignIn / Start 之前设；不设就用工作目录下的 Loppelay/。
+    // 收件目录。要在 SignIn / Start 之前设；不设就用工作目录下的 LoppeRelay/。
     void SetInboxDir(const std::string& dir);
     const std::string& inboxDir() const { return inboxDir_; }
 

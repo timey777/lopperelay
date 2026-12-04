@@ -7,6 +7,12 @@
 #  include <iphlpapi.h>
 #endif
 
+#if defined(__ANDROID__)
+#  include <dlfcn.h>
+#  include <android/log.h>
+#  include <ifaddrs.h>
+#endif
+
 namespace lopperelay {
 namespace net {
 namespace {
@@ -80,6 +86,52 @@ std::vector<LocalInterface> EnumerateInterfaces()
 
 #elif defined(__linux__) || defined(__ANDROID__)
 
+    // 安卓优先 getifaddrs（运行时取符号，见下面的说明）；桌面 Linux 仍走老路。
+#if defined(__ANDROID__)
+    // getifaddrs 是 bionic API 24 才有的符号，minSdk 是 21——不能直接链接，
+    // 只能运行时 dlsym：24+ 的设备拿到（它走 netlink，应用域的 SELinux 放行），
+    // 21~23 取不到符号再退回下面的 /sys/class/net + ioctl 老路。
+    // 老路在部分新系统上会被 SELinux 的 socket ioctl 白名单拦掉（SIOCGIFADDR
+    // 返回 EPERM），枚举出来是空——发现层没网卡可扫、也不加组，手机就永远
+    // 只能"被发现"，看不见别人。所以这条退化路径必须兜住。
+    using GetIfaddrsFn = int (*)(ifaddrs**);
+    using FreeIfaddrsFn = void (*)(ifaddrs*);
+    static const GetIfaddrsFn pGetIfaddrs =
+        reinterpret_cast<GetIfaddrsFn>(::dlsym(RTLD_DEFAULT, "getifaddrs"));
+    static const FreeIfaddrsFn pFreeIfaddrs =
+        reinterpret_cast<FreeIfaddrsFn>(::dlsym(RTLD_DEFAULT, "freeifaddrs"));
+    if (pGetIfaddrs != nullptr && pFreeIfaddrs != nullptr) {
+        ifaddrs* list = nullptr;
+        if (pGetIfaddrs(&list) == 0 && list != nullptr) {
+            for (ifaddrs* it = list; it != nullptr; it = it->ifa_next) {
+                if (it->ifa_addr == nullptr || it->ifa_addr->sa_family != AF_INET) continue;
+                if ((it->ifa_flags & IFF_UP) == 0 || (it->ifa_flags & IFF_LOOPBACK) != 0) continue;
+                const std::string name = it->ifa_name != nullptr ? it->ifa_name : "";
+                if (SkipInterfaceName(name)) continue;
+
+                const auto* addrSin = reinterpret_cast<const sockaddr_in*>(it->ifa_addr);
+                const auto* maskSin = reinterpret_cast<const sockaddr_in*>(it->ifa_netmask);
+                if (maskSin == nullptr) continue;
+
+                const std::uint32_t addr = static_cast<std::uint32_t>(addrSin->sin_addr.s_addr);
+                const std::uint32_t mask = static_cast<std::uint32_t>(maskSin->sin_addr.s_addr);
+                if (!UsableAddress(addr, mask)) continue;
+
+                LocalInterface item;
+                item.name      = name;
+                item.addr      = addr;
+                item.mask      = mask;
+                item.broadcast = addr | ~mask;
+                out.push_back(item);
+            }
+            pFreeIfaddrs(list);
+
+            SortAndDedup(&out);
+            return out;
+        }
+    }
+#endif
+
     // /sys/class/net 列名字 + ioctl 取地址/掩码。不用 getifaddrs：
     // bionic 里它是 API 24 才有的符号，minSdk 是 21。
     ::DIR* dir = ::opendir("/sys/class/net");
@@ -122,6 +174,16 @@ std::vector<LocalInterface> EnumerateInterfaces()
 
     ::close(probe);
     ::closedir(dir);
+
+#if defined(__ANDROID__)
+    // 老路也是空 = 这台设备上两条枚举路全断（多见于 SELinux 拦 ioctl）：
+    // 发现层没有网卡可扫、也不加组，只能"被发现"。logcat 留痕好定位。
+    if (out.empty()) {
+        __android_log_print(ANDROID_LOG_WARN, "LoppeDisco",
+                            "interface enumeration empty: LAN discovery "
+                            "(sweep + multicast join) is disabled");
+    }
+#endif
 
 #else
 

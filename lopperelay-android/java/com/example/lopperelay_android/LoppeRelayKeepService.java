@@ -21,8 +21,8 @@ import android.util.Log;
  * 组播锁也挪到这里：原来在 MainActivity，onDestroy 一释放手机就收不到
  * 别人的通告。服务持有它的存活期比界面长——用户划掉界面，发现照常工作。
  */
-public class LoppelayKeepService extends Service {
-    private static final String TAG = "LoppelayKeep";
+public class LoppeRelayKeepService extends Service {
+    private static final String TAG = "LoppeRelayKeep";
     private static final String CHANNEL_ID = "lopperelay_keep";
     private static final int NOTIFICATION_ID = 1;
 
@@ -60,7 +60,7 @@ public class LoppelayKeepService extends Service {
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
             NotificationChannel channel = new NotificationChannel(
-                    CHANNEL_ID, "Loppelay 后台在线", NotificationManager.IMPORTANCE_MIN);
+                    CHANNEL_ID, "LoppeRelay 后台在线", NotificationManager.IMPORTANCE_MIN);
             channel.setShowBadge(false);
             nm.createNotificationChannel(channel);
             builder = new Notification.Builder(this, CHANNEL_ID);
@@ -69,7 +69,7 @@ public class LoppelayKeepService extends Service {
             builder.setPriority(Notification.PRIORITY_MIN);
         }
         builder.setSmallIcon(android.R.drawable.stat_notify_sync)
-               .setContentTitle("Loppelay 在线中")
+               .setContentTitle("LoppeRelay 在线中")
                .setContentText("局域网设备发现保持运行")
                .setOngoing(true);
         startForeground(NOTIFICATION_ID, builder.build());
@@ -84,7 +84,7 @@ public class LoppelayKeepService extends Service {
             Log.w(TAG, "WifiManager unavailable; discovery may not see peers");
             return;
         }
-        multicastLock = wifi.createMulticastLock("LoppelayDiscovery");
+        multicastLock = wifi.createMulticastLock("LoppeRelayDiscovery");
         multicastLock.setReferenceCounted(true);
         multicastLock.acquire();
         Log.i(TAG, "MulticastLock acquired");

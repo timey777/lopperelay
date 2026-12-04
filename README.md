@@ -1,12 +1,12 @@
-# Loppelay
+# LoppeRelay
 
 跨设备投递箱 + 剪贴板。三个工程，一套核心逻辑：
 
 | 工程 | 是什么 | 产物 |
 |---|---|---|
 | `lopperelay-core` | 通用库：身份派生、设备模型、设备列表、行 DSL 生成 | `build/<配置>/liblopperelay_core.a` |
-| `lopperelay-desktop` | Windows / Linux 桌面端 | `build/<配置>/lopperelay_desktop.exe` |
-| `lopperelay-android` | 安卓端 | `build/<配置>/lopperelay_android.apk` |
+| `lopperelay-desktop` | Windows / Linux 桌面端 | `build/<配置>/LoppeRelay.exe` |
+| `lopperelay-android` | 安卓端 | `build/<配置>/LoppeRelay.apk` |
 
 本目录是**解决方案**：引擎包（`thirdparty/`）、引擎文档（`docs/`）和 AI 说明（`AGENTS.md`）
 都只留根上这一份，子工程里没有。
@@ -16,7 +16,7 @@
 在解决方案根一条命令编全部（core 由 `lopperelay-desktop` 的 `addsub` 引入，引擎会自动先编库再链）：
 
 ```
-loppe-cli build . Debug          # → build/Debug/{liblopperelay_core.a, lopperelay_desktop.exe, lopperelay_android.apk}
+loppe-cli build . Debug          # → build/Debug/{liblopperelay_core.a, LoppeRelay.exe, LoppeRelay.apk}
 loppe-cli build . Release
 loppe-cli config . Debug         # 只解析并打印清单，不编译
 ```
@@ -79,8 +79,8 @@ loppe-cli config . Debug         # 只解析并打印清单，不编译
 
 ```
 应用（界面）
-   │  只跟 LoppelayService 打交道（门面）
-LoppelayService ──┬── Identity        密码 → tag / authKey
+   │  只跟 LoppeRelayService 打交道（门面）
+LoppeRelayService ──┬── Identity        密码 → tag / authKey
                ├── DeviceRegistry  设备列表（观察者）
                ├── IPeerSource     发现策略：LanPeerSource / LocalPeerSource
                ├── PeerLink        会话管理：要连谁、连上没有
@@ -148,10 +148,10 @@ RLY1\t<tag>\t<id>\t<platform>\t<tcpPort>\t<name>
   所以"等回执"不能自己读——读线程收下来写进 `acks` 表，写线程 `ackCv.wait_for` 去表里等（上限 30 s）
 - **原子落盘**：先写 `.{id}.part`，校验通过才 `rename`。中途断线只会剩下一个 `.part`，
   不会出现"看起来像完成、其实是半个文件"
-- **收件目录**：默认 `~/Downloads/Loppelay`（没有 Downloads 就 `~/Loppelay`），`--inbox=` 可改
-  - Android 用应用专属外部目录 `Android/data/com.example.lopperelay_android/files/Loppelay`
-    （外部目录不可用时退回内部 `files/Loppelay`）。用文件管理器或
-    `adb pull /sdcard/Android/data/com.example.lopperelay_android/files/Loppelay/` 取出
+- **收件目录**：默认 `~/Downloads/LoppeRelay`（没有 Downloads 就 `~/LoppeRelay`），`--inbox=` 可改
+  - Android 用应用专属外部目录 `Android/data/com.example.lopperelay_android/files/LoppeRelay`
+    （外部目录不可用时退回内部 `files/LoppeRelay`）。用文件管理器或
+    `adb pull /sdcard/Android/data/com.example.lopperelay_android/files/LoppeRelay/` 取出
 - **离线排队**：会话没建起来时任务是 `Queued`，`PeerLink::SetOnSession` 打开会话时自动起 Worker 开送
 - **进度**：界面每 120 ms 取一次快照（`jobs()`），不用每块都通知。
   进度条是十个小方块而不是一根伸缩条：引擎的 `width` 只有 100% 可靠，
@@ -188,17 +188,17 @@ RLY1\t<tag>\t<id>\t<platform>\t<tcpPort>\t<name>
 一台机器上就能验：开两个进程，同密码互相可见并互相认证，不同密码互相不可见、也不握手。
 
 ```
-build/Debug/lopperelay_desktop.exe --name=笔记本
-build/Debug/lopperelay_desktop.exe --name=我的手机      # 两边日志都会出现 "[link] 已认证 …"
-build/Debug/lopperelay_desktop.exe --name=陌生人 --password=another-password-xyz   # 看不见前两个
-build/Debug/lopperelay_desktop.exe --demo               # 不碰网络，回到三台假设备
+build/Debug/LoppeRelay.exe --name=笔记本
+build/Debug/LoppeRelay.exe --name=我的手机      # 两边日志都会出现 "[link] 已认证 …"
+build/Debug/LoppeRelay.exe --name=陌生人 --password=another-password-xyz   # 看不见前两个
+build/Debug/LoppeRelay.exe --demo               # 不碰网络，回到三台假设备
 ```
 
 传一个文件（第一台认证完成后自动发出，脚本/自检用）：
 
 ```
-build/Debug/lopperelay_desktop.exe --name=甲 --inbox=D:/收件箱A
-build/Debug/lopperelay_desktop.exe --name=乙 --inbox=D:/收件箱B --send=D:/big.bin
+build/Debug/LoppeRelay.exe --name=甲 --inbox=D:/收件箱A
+build/Debug/LoppeRelay.exe --name=乙 --inbox=D:/收件箱B --send=D:/big.bin
 ```
 
 其它参数：`--port=47811`、`--group=239.255.42.99`、`--inbox=<目录>`、`--send=<文件>`（可重复）。
@@ -232,11 +232,11 @@ build/Debug/lopperelay_desktop.exe --name=乙 --inbox=D:/收件箱B --send=D:/bi
 ## 自检
 
 ```
-build/Debug/lopperelay_desktop.exe --selftest    # 无头：哈希/KDF/ChaCha20/HKDF 对标准向量，
+build/Debug/LoppeRelay.exe --selftest    # 无头：哈希/KDF/ChaCha20/HKDF 对标准向量，
                                             #       握手成功与拒绝、加密通道、真实 TCP 回环、
                                             #       两个 PeerLink 互相认证（见 link/link_selftest.cpp）、
                                             #       传输全链路（见 transport/transfer_selftest.cpp）
-build/Debug/lopperelay_desktop.exe --check       # 开窗→装场景→立刻退出，只为验证 .lui 能解析
+build/Debug/LoppeRelay.exe --check       # 开窗→装场景→立刻退出，只为验证 .lui 能解析
 ```
 
 传输自检在内存里跑完整一次收发（两个 `TransferService` + 一对 `MemoryChannel` 会话），

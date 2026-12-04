@@ -49,7 +49,7 @@ std::vector<std::string> Utf8Args(int argc, char* argv[])
 #endif
 
 // --name=笔记本  --password=xxx  --port=47811  --group=239.255.42.99  --demo
-// --inbox=D:/收件箱     收件目录（默认 用户目录/Downloads/Loppelay）
+// --inbox=D:/收件箱     收件目录（默认 用户目录/Downloads/LoppeRelay）
 // --send=D:/a.pdf       启动后等第一台设备认证完成就把这个文件发过去（可重复，测试用）
 loppe::LaunchOptions ParseOptions(const std::vector<std::string>& args)
 {
@@ -126,6 +126,6 @@ int main(int argc, char* argv[])
 #endif
 
     // 窗口尺寸对齐设计稿（1120×720）；无边框，标题栏由 ui/main.lui 自绘
-    AppDelegate app("Loppelay", 1120, 720, checkOnly, ParseOptions(args));
+    AppDelegate app("LoppeRelay", 1120, 720, checkOnly, ParseOptions(args));
     return app.run(argc, argv);
 }
