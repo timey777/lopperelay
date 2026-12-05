@@ -320,6 +320,14 @@ bool AppMainScene::setup()
         LOPPE_ERROR("InitDefault failed: " << err);
     }
 
+    // 剪贴板历史一变（本机复制 / 对端发来 / 界面删除）就回 UI 线程重画动态流。
+    // 模型回调发生在工作线程，不能直接碰控件。
+    if (auto* clip = groups_.clipboard()) {
+        clip->history().AddListener([this] {
+            UiDispatcher::instance().post([this] { RefreshClips(); });
+        });
+    }
+
     pendingDrops_ = options_.dropFiles;
     if (auto* sched = scheduler()) sched->requestRepaint();
     return true;
@@ -603,6 +611,27 @@ void AppMainScene::RebuildStream()
     if (!snippet.hasContent()) return;
     clipView_ = ComponentInstantiator::SpawnElementViewsUnderId(
         this, "list-clip", snippet, getDocumentRuntime());
+
+    // 每条剪贴板行的 id 后缀就是 entries() 下标（见 BuildUnifiedStreamDsl）。
+    // bind 是 Replace 语义：重建后重绑同一 selector 不会叠加 handler。
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+        const std::string suffix = std::to_string(i);
+        onClick("#clip-copy-" + suffix, [this, i](UIEventSystem::UIEvent&) {
+            auto* clip = groups_.clipboard();
+            if (!clip) return;
+            const auto items = clip->history().entries();
+            if (i >= items.size()) return;
+            // 写回系统剪贴板；CopyToClipboard 内部抑制轮询回环广播
+            clip->CopyToClipboard(items[i].text);
+        });
+        onClick("#clip-del-" + suffix, [this, i](UIEventSystem::UIEvent&) {
+            // 拆掉正在派发的行要推后；Remove 的回调也会 post 一次刷新（DSL 对比兜底）
+            UiDispatcher::instance().post([this, i] {
+                if (auto* clip = groups_.clipboard()) clip->history().Remove(i);
+                RebuildStream();
+            });
+        });
+    }
 }
 
 // 文件目录实时刷新：2 秒一次重扫收件目录。目录里的文件可能是别的程序（或网络盘）
@@ -762,6 +791,13 @@ void AppMainScene::BindActions()
         if (auto* clip = groups_.clipboard()) clip->SetEnabled(syncOn_);
         SetClassById("switch-clip", "switch-on", syncOn_);
         SetClassById("switch-clip", "switch-off", !syncOn_);
+    });
+    // 清空剪贴板历史：Clear 会触发上面的 listener → 刷新；这里再画一次保证即时
+    onClick("#btn-clear-clip", [this](UIEventSystem::UIEvent&) {
+        UiDispatcher::instance().post([this] {
+            if (auto* clip = groups_.clipboard()) clip->history().Clear();
+            RebuildStream();
+        });
     });
     onClick("#btn-settings", [this](UIEventSystem::UIEvent&) { ShowSettings(); });
 

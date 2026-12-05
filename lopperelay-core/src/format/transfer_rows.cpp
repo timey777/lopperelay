@@ -221,6 +221,8 @@ std::string BuildUnifiedStreamDsl(const std::vector<transport::TransferJob>& job
         } else {
             const transport::ClipEntry& entry = entries[item.idx];
             const char* kindTag = (entry.kind == transport::ClipKind::Link) ? "链" : "文";
+            // id 后缀就是 entries() 的下标：界面点"复制/删除"时按它取回原条目
+            const std::string rowId = std::to_string(item.idx);
 
             rows += "panel(class=\"clip\") {";
             rows += " panel(class=\"ckind\") { text(class=\"ckind-t\", value=\"";
@@ -231,7 +233,12 @@ std::string BuildUnifiedStreamDsl(const std::vector<transport::TransferJob>& job
             rows += EscapeDsl(OneLine(entry.fromName, 24));
             rows += " · ";
             rows += ClockOf(entry.timeSec);
-            rows += "\") },";
+            rows += "\"), panel(class=\"fill\"),";
+            rows += " panel(id=\"clip-copy-" + rowId + "\", class=\"clip-act\")";
+            rows += " { text(class=\"clip-act-t\", value=\"复制\") },";
+            rows += " panel(id=\"clip-del-" + rowId + "\", class=\"clip-act clip-act-del\")";
+            rows += " { text(class=\"clip-act-del-t\", value=\"×\") }";
+            rows += " },";
             rows += " text(class=\"ctext\", value=\"";
             rows += EscapeDsl(OneLine(entry.text, kMaxClipChars));
             rows += "\") } }";
