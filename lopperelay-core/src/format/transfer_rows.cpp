@@ -303,8 +303,6 @@ std::vector<InboxFile> ListInboxFiles(const std::string& dir)
             InboxFile file;
             file.name = util::PathToUtf8(entry.path().filename());
             if (file.name.empty() || file.name[0] == '.') continue;
-            // 配置文件（groups.cfg / device.cfg）住在收件根，不是"收到的文件"
-            if (file.name == "groups.cfg" || file.name == "device.cfg") continue;
             if (file.name.size() > 5 &&
                 file.name.compare(file.name.size() - 5, 5, ".recv") == 0) continue;
             file.path = util::PathToUtf8(entry.path());
@@ -376,11 +374,12 @@ std::string BuildInboxFilesDsl(const std::string& dir, std::vector<std::string>*
 
 namespace {
 
-// 目录项要不要露在界面上：隐藏文件、`.recv` 半成品、以及收件根上的配置文件
+// 目录项要不要露在界面上：隐藏文件、`.recv` 半成品。
+// groups.cfg / device.cfg 也是普通文件：配置已挪到 exe 旁边，收件目录里同名文件
+// 是用户收到的内容，不该再按名字藏掉。
 bool SkipBrowseName(const std::string& name)
 {
     if (name.empty() || name[0] == '.') return true;
-    if (name == "groups.cfg" || name == "device.cfg") return true;
     if (name.size() > 5 && name.compare(name.size() - 5, 5, ".recv") == 0) return true;
     return false;
 }
