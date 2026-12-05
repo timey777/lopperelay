@@ -42,6 +42,10 @@ struct Worker {
     {
     }
 
+    // 兜底：任何析构路径（包括 workers_ 里被 operator[] 覆盖）都先把两条
+    // 线程收干净。std::thread 析构时若仍 joinable，会直接 std::terminate。
+    ~Worker() { Stop(); }
+
     void Start()
     {
         running = true;
@@ -375,22 +379,36 @@ void TransferService::OnSessionClosed(const std::string& peerId)
 
 void TransferService::StartWorker(const std::shared_ptr<link::IPeerSession>& session)
 {
+    // AcceptLoop / ServiceLoop 会并发为同一 peer 回调，整个替换过程必须串行。
+    std::lock_guard<std::mutex> ops(workerOpsMu_);
+
     auto worker = std::make_shared<Worker>(this, session, config_.inboxDir);
+    std::shared_ptr<Worker> old;
     {
         std::lock_guard<std::mutex> lock(mu_);
-        workers_[worker->peerId] = worker;
+        auto it = workers_.find(worker->peerId);
+        if (it != workers_.end()) {
+            old = std::move(it->second);
+            it->second = worker;
+        } else {
+            workers_.emplace(worker->peerId, worker);
+        }
     }
+    // 摘下来的旧 Worker 必须在锁外 Stop：它的读线程回调还可能要拿 mu_。
+    // 先收干净旧的再启新的，避免同一 peer 短时间存在两个读线程抢同一条流。
+    if (old) old->Stop();
     worker->Start();
 }
 
 void TransferService::StopWorker(const std::string& peerId)
 {
+    std::lock_guard<std::mutex> ops(workerOpsMu_);
     std::shared_ptr<Worker> worker;
     {
         std::lock_guard<std::mutex> lock(mu_);
         auto it = workers_.find(peerId);
         if (it == workers_.end()) return;
-        worker = it->second;
+        worker = std::move(it->second);
         workers_.erase(it);
     }
     worker->Stop();
@@ -398,6 +416,7 @@ void TransferService::StopWorker(const std::string& peerId)
 
 void TransferService::StopAllWorkers()
 {
+    std::lock_guard<std::mutex> ops(workerOpsMu_);
     std::map<std::string, std::shared_ptr<Worker>> all;
     {
         std::lock_guard<std::mutex> lock(mu_);
