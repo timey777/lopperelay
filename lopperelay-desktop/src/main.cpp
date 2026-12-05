@@ -1,7 +1,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
+#include <exception>
 #include <string>
+#include <typeinfo>
 #include <vector>
 
 #include "app_delegate.h"
@@ -80,10 +83,70 @@ loppe::LaunchOptions ParseOptions(const std::vector<std::string>& args)
     return options;
 }
 
+// 崩溃兜底：未捕获的异常最终走到 std::terminate，默认出口直接 abort，事件日志里
+// 只剩 ucrtbase 的 0xc0000409，看不出是哪抛的。这里把异常类型名和 what() 落到
+// exe 旁边，再照常 abort —— 保留原来的 BEX64 事件，符号排查仍然可用。
+void InstallTerminateHandler()
+{
+    std::set_terminate([] {
+        std::string type = "<no current exception>";
+        std::string what;
+        if (std::exception_ptr ep = std::current_exception()) {
+            // std::exception 有虚析构，typeid(e) 拿到的是动态类型（MSVC 输出修饰名，
+            // 事后可以再 demangle）；exception_ptr 本身没有可移植的 operator*。
+            try {
+                std::rethrow_exception(ep);
+            } catch (const std::exception& e) {
+                type = typeid(e).name();
+                try { what = e.what(); } catch (...) { what = "<what() threw>"; }
+            } catch (...) {
+                type = "<non-std exception>";
+                what = "<no std::what()>";
+            }
+        }
+
+        std::time_t now = std::time(nullptr);
+        std::tm local = {};
+#if defined(_WIN32)
+        ::localtime_s(&local, &now);
+#else
+        ::localtime_r(&now, &local);
+#endif
+        char stamp[32] = {};
+        std::strftime(stamp, sizeof(stamp), "%Y-%m-%d %H:%M:%S", &local);
+
+#if defined(_WIN32)
+        wchar_t modulePath[MAX_PATH] = {};
+        const DWORD len = ::GetModuleFileNameW(nullptr, modulePath, MAX_PATH);
+        std::wstring logPath;
+        if (len > 0 && len < MAX_PATH) {
+            logPath.assign(modulePath, len);
+            const std::wstring::size_type slash = logPath.find_last_of(L"\\/");
+            logPath.resize(slash == std::wstring::npos ? 0 : slash + 1);
+        }
+        logPath += L"loppe-relay-crash.log";
+        FILE* file = nullptr;
+        if (::_wfopen_s(&file, logPath.c_str(), L"a") == 0 && file != nullptr) {
+#else
+        FILE* file = std::fopen("loppe-relay-crash.log", "a");
+        if (file != nullptr) {
+#endif
+            std::fprintf(file, "[%s] std::terminate\n", stamp);
+            std::fprintf(file, "  type: %s\n", type.c_str());
+            std::fprintf(file, "  what: %s\n", what.c_str());
+            std::fflush(file);
+            std::fclose(file);
+        }
+        // terminate handler 不允许返回；abort 保留原来的 BEX64 事件供 WER 收集。
+        std::abort();
+    });
+}
+
 }  // namespace
 
 int main(int argc, char* argv[])
 {
+    InstallTerminateHandler();
 #if defined(_WIN32)
     const std::vector<std::string> args = Utf8Args();
 #else

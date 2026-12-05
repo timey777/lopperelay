@@ -144,6 +144,10 @@ private:
     void StopWorker(const std::string& peerId);
     void StopAllWorkers();
 
+    // 会话 attach/detach 串行化：StopWorker + StartWorker 必须成组执行。
+    // AcceptLoop 与 ServiceLoop 会并发为同一 peer 回调，不串行就会建出两条
+    // Worker 互相覆盖，被覆盖那条的两个 std::thread 仍 joinable → terminate。
+    std::mutex                                    workerOpsMu_;
     mutable std::mutex                            mu_;
     std::map<std::string, JobEntry>               jobs_;
     std::vector<std::string>                      order_;     // 新的在前
