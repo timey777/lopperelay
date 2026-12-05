@@ -42,6 +42,16 @@ std::vector<ClipEntry> ClipboardHistory::entries() const
     return std::vector<ClipEntry>(items_.begin(), items_.end());
 }
 
+void ClipboardHistory::Remove(std::size_t index)
+{
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        if (index >= items_.size()) return;
+        items_.erase(items_.begin() + static_cast<std::ptrdiff_t>(index));
+    }
+    Notify();
+}
+
 void ClipboardHistory::Clear()
 {
     {
@@ -124,17 +134,26 @@ void ClipboardSync::PollLocal()
     if (!available()) return;
 
     const std::uint64_t seq = clipboard_->Sequence();
-    if (seq == 0 || seq == lastSeq_) return;
-    lastSeq_ = seq;
+    if (seq == 0) return;
+    {
+        std::lock_guard<std::mutex> lock(stateMu_);
+        if (seq == lastSeq_) return;
+        lastSeq_ = seq;
+    }
 
     std::string text;
     if (!clipboard_->ReadText(&text) || text.empty()) return;
 
-    // 这是我们自己刚写进去的（对端同步来的）：跳过，否则会来回弹
-    if (seq == suppressSeq_ && text == lastApplied_) return;
-
-    if (text == lastSeen_) return;
-    lastSeen_ = text;
+    bool skip = false;
+    {
+        std::lock_guard<std::mutex> lock(stateMu_);
+        // 自己写回去的（对端同步来的 / 界面点的"复制"）：跳过，
+        // 否则同一条会再广播一遍，两台设备来回弹。
+        if (seq == suppressSeq_ && text == lastApplied_) skip = true;
+        else if (text == lastSeen_) skip = true;
+        else lastSeen_ = text;
+    }
+    if (skip) return;
 
     ClipEntry entry;
     entry.kind = ClassifyText(text);
@@ -164,12 +183,27 @@ bool ClipboardSync::PushNow()
     return transfers_ != nullptr && transfers_->BroadcastClip(message) > 0;
 }
 
+bool ClipboardSync::CopyToClipboard(const std::string& text)
+{
+    if (text.empty() || !available()) return false;
+    if (!clipboard_->WriteText(text)) return false;
+    {
+        std::lock_guard<std::mutex> lock(stateMu_);
+        lastApplied_ = text;
+        suppressSeq_ = clipboard_->Sequence();
+        lastSeq_ = suppressSeq_;
+        lastSeen_ = text;
+    }
+    return true;
+}
+
 void ClipboardSync::ApplyRemote(const ClipMessage& clip, const std::string& fromName)
 {
     if (clip.text.empty()) return;
 
     // 先写系统剪贴板，再记"这次是我写的"
     if (available() && clipboard_->WriteText(clip.text)) {
+        std::lock_guard<std::mutex> lock(stateMu_);
         lastApplied_ = clip.text;
         suppressSeq_ = clipboard_->Sequence();
         lastSeq_ = suppressSeq_;

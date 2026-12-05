@@ -44,6 +44,8 @@ public:
     void Add(const ClipEntry& entry);
 
     std::vector<ClipEntry> entries() const;
+    // 按 entries() 的顺序删一条（新的在前）。越界就是空操作。
+    void Remove(std::size_t index);
     void Clear();
 
     using Listener = std::function<void()>;
@@ -84,6 +86,10 @@ public:
     // 手动把当前剪贴板推一次（界面上"立即同步"之类以后用得到）
     bool PushNow();
 
+    // 把一条历史内容写回系统剪贴板（界面"复制"按钮）。
+    // 会记下抑制标记，避免 400ms 轮询把它当成本机新复制再广播一遍。
+    bool CopyToClipboard(const std::string& text);
+
 private:
     void Loop();
     void PollLocal();
@@ -96,6 +102,8 @@ private:
     std::atomic<bool> enabled_{true};
     std::thread       worker_;
 
+    // UI 线程的"复制"和 worker 线程的轮询都会动下面四个字段
+    mutable std::mutex stateMu_;
     std::uint64_t lastSeq_ = 0;      // 上次看到的系统版本号
     std::uint64_t suppressSeq_ = 0;  // 我们自己写进去造成的那次变化
     std::string   lastApplied_;      // 我们自己写进去的内容
