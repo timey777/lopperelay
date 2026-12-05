@@ -31,7 +31,7 @@ std::string BuildInboxFilesDsl(const std::string& dir, std::vector<std::string>*
                                bool withDeleteButton = false);
 
 // 一层目录里的东西：子目录和文件分开排（浏览视图用）。
-// 隐藏文件、`.recv` 半成品、以及住在根上的 device.cfg / groups.cfg 都不算"东西"。
+// 隐藏文件、`.recv` 半成品不算"东西"；cfg 等普通文件照常列出。
 struct BrowseEntry {
     bool          isDir    = false;
     std::string   name;
