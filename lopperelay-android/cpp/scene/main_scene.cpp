@@ -237,11 +237,14 @@ void MainScene::RebuildRows()
 }
 
 // 传输历史：和桌面右栏同一份内容（BuildUnifiedStreamDsl）——收到的、发出去的
-// 按时间混排，传输中带进度。手机上没有剪贴板同步，所以只有文件任务。
+// 文件任务和剪贴板条目按时间混排。安卓不碰系统剪贴板（CreateClipboard 返回
+// NullClipboard），但共享组照样把对端发来的文本记进 history；这里把真实条目
+// 传进去，用户能在界面上看到并手动"复制"。
 // DSL 没变就不重挂：这个函数每 1.5 秒被 onFrame 调一次。
 void MainScene::RebuildStream()
 {
-    std::vector<lopperelay::transport::ClipEntry> entries;   // 安卓不参与剪贴板同步
+    std::vector<lopperelay::transport::ClipEntry> entries;
+    if (auto* clip = groups_.clipboard()) entries = clip->history().entries();
     const std::string body = lopperelay::BuildUnifiedStreamDsl(
         groups_.allJobs(), entries, lopperelay::StreamFilter::All);
     const std::string dsl = body.empty()
@@ -257,6 +260,28 @@ void MainScene::RebuildStream()
     if (!snippet.hasContent()) return;
     streamView_ = loppe::ComponentInstantiator::SpawnElementViewUnderId(
         this, "list-clip", snippet, getDocumentRuntime());
+
+    // 剪贴板行的按钮跟着块一起销毁重建：挂载之后按 entries() 下标重绑。
+    // 安卓的 ClipboardSync 是 NullClipboard，CopyToClipboard 恒 false——
+    // "复制"直接走 JNI 写系统剪贴板，这正是"进界面复制"。
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+        const std::string suffix = std::to_string(i);
+        onClick("#clip-copy-" + suffix, [this, i](loppe::UIEventSystem::UIEvent& ev) {
+            ev.stopPropagation = true;
+            auto* clip = groups_.clipboard();
+            if (!clip) return;
+            const auto items = clip->history().entries();
+            if (i < items.size()) SetClipboardText(items[i].text);
+        });
+        onClick("#clip-del-" + suffix, [this, i](loppe::UIEventSystem::UIEvent& ev) {
+            ev.stopPropagation = true;
+            // 拆掉正在派发的行推到派发之后（和文件行删除同一个理由）
+            loppe::UiDispatcher::instance().post([this, i] {
+                if (auto* clip = groups_.clipboard()) clip->history().Remove(i);
+                RebuildStream();
+            });
+        });
+    }
 }
 
 

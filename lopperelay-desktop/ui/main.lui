@@ -178,7 +178,10 @@
     .cbody      { }
     .ctop       { width: 100%; }
     .ctop-t     { font-size: 10px; color: #a2aab2; }
-    .ctext      { font-size: 12px; color: #1a1c1f; margin-top: 3px; }
+    /* 剪贴板正文：block + 最大高度，长文本折行后在 60px 封顶（超出裁剪），
+       不再把一整条塞进单行无限加宽。display 是布局属性，写在 @layout 下面。 */
+    .ctext      { font-size: 12px; color: #1a1c1f; margin-top: 3px;
+                  width: 100%; max-height: 60px; overflow: hidden; }
     .clip-act   { padding-left: 6px; padding-right: 6px; border-radius: 5px; }
     .clip-act:hover { background-color: #e9f4fb; }
     .clip-act-t { font-size: 10px; color: #5b8fb5; }
@@ -271,6 +274,7 @@
     .fbtn       { display: flex; align-items: center; justify-content: center; }
     .cbody      { display: flex; flex-direction: column; flex-grow: 1; flex-shrink: 1; }
     .ctop       { display: flex; flex-direction: row; align-items: center; }
+    .ctext      { display: block; }   /* 长文本按 cbody 宽度折行，再由 max-height 封顶 */
     .thumb      { display: flex; align-items: center; justify-content: center; }
 
     .pfoot      { display: flex; flex-direction: row; align-items: center; }
