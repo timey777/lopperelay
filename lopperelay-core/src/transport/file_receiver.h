@@ -74,5 +74,9 @@ private:
 // 把对端给的名字洗成"只能是文件名"：去路径分隔符、去控制字符、限长
 std::string SafeFileName(const std::string& name);
 
+// 相对路径版（传文件夹用）：允许 `/` 分段，但每一段仍走 SafeFileName 的清洗，
+// 空段 / `.` / `..` / 绝对路径一律丢掉 —— 结果永远只能落在收件目录内部。
+std::string SafeRelativePath(const std::string& name);
+
 }  // namespace transport
 }  // namespace lopperelay

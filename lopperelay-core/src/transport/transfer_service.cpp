@@ -432,8 +432,43 @@ std::string TransferService::Enqueue(const std::string& path, const std::string&
 {
     if (path.empty() || peerId.empty()) return "";
 
+    const fs::path fsPath = util::PathFromUtf8(path);
     std::error_code ec;
-    if (!fs::is_regular_file(util::PathFromUtf8(path), ec)) return "";
+
+    // 传文件夹：递归收集，按"文件夹名/子路径"逐个入队 —— 接收端会建出同样的目录树。
+    // 上限 2000 个文件：一次拖一个巨大目录不该把队列和内存塞爆。
+    if (fs::is_directory(fsPath, ec)) {
+        constexpr std::size_t kMaxDirFiles = 2000;
+        const std::string root = util::PathToUtf8(fsPath.filename());
+        std::vector<std::pair<std::string, std::string>> files;   // {绝对路径, 相对名}
+
+        fs::recursive_directory_iterator it(fsPath, fs::directory_options::skip_permission_denied, ec);
+        const fs::recursive_directory_iterator end;
+        for (; !ec && it != end; it.increment(ec)) {
+            std::error_code typeEc;
+            if (!it->is_regular_file(typeEc) || typeEc) continue;   // 目录 / 符号链接 / 设备文件都跳过
+            std::error_code relEc;
+            const fs::path rel = fs::relative(it->path(), fsPath, relEc);
+            if (relEc) continue;
+            files.emplace_back(util::PathToUtf8(it->path()),
+                               root + "/" + rel.generic_string());
+            if (files.size() >= kMaxDirFiles) break;
+        }
+        if (files.empty()) return "";
+
+        std::string firstId;
+        {
+            std::lock_guard<std::mutex> lock(mu_);
+            for (const auto& f : files) {
+                const std::string id = EnqueueLocked(f.first, peerId, peerName, f.second);
+                if (firstId.empty()) firstId = id;
+            }
+        }
+        if (!firstId.empty()) Notify(true);
+        return firstId;
+    }
+
+    if (!fs::is_regular_file(fsPath, ec)) return "";
 
     std::string id;
     {
@@ -445,7 +480,7 @@ std::string TransferService::Enqueue(const std::string& path, const std::string&
 }
 
 std::string TransferService::EnqueueLocked(const std::string& path, const std::string& peerId,
-                                           const std::string& peerName)
+                                           const std::string& peerName, const std::string& name)
 {
     JobEntry entry;
     entry.job.id = MakeJobId();
@@ -453,7 +488,9 @@ std::string TransferService::EnqueueLocked(const std::string& path, const std::s
     entry.job.peerName = peerName;
     entry.job.groupId = config_.groupId;
     entry.job.groupName = config_.groupName;
-    entry.job.fileName = util::PathToUtf8(util::PathFromUtf8(path).filename());
+    entry.job.fileName = name.empty()
+                             ? util::PathToUtf8(util::PathFromUtf8(path).filename())
+                             : name;
     entry.job.path = path;
     entry.job.dir = TransferDir::Outgoing;
     entry.job.state = TransferState::Queued;
@@ -660,7 +697,7 @@ void TransferService::AddIncoming(const FileOffer& offer, const std::string& pee
             entry.job.peerName = peerName;
             entry.job.groupId = config_.groupId;
             entry.job.groupName = config_.groupName;
-            entry.job.fileName = SafeFileName(offer.name);
+            entry.job.fileName = SafeRelativePath(offer.name);
             entry.job.size = offer.size;
             entry.job.dir = TransferDir::Incoming;
             entry.job.state = TransferState::Sending;
