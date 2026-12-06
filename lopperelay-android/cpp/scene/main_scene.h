@@ -73,6 +73,7 @@ private:
     float     pressY_ = 0.0f;
     bool      longPressFired_ = false;   // 长按已进管理：紧跟的 Click 不算"打开"
     bool      manageMode_ = false;       // 管理态：行尾露出"删"
+    bool      syncOn_ = true;            // 传输历史头上的剪贴板同步开关（初值取组配置）
     std::string lastRowsDsl_;            // 同上：设备列表没变就不重挂
     std::string lastStreamDsl_;          // 同上：历史流没变就不重挂
     std::string lastFilesDsl_;           // 上一次的列表签名：没变就不重挂

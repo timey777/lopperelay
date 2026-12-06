@@ -84,7 +84,8 @@ ClipboardSync::ClipboardSync(TransferService* transfers, std::unique_ptr<IClipbo
     : transfers_(transfers)
     , clipboard_(std::move(clipboard))
 {
-    if (clipboard_) lastSeq_ = clipboard_->Sequence();
+    // 刻意不在这里预置 lastSeq_：第一次轮询要读到「启动前就在剪贴板里的内容」并记进历史，
+    // 否则界面一打开是空的。首帧只记历史、不广播（见 PollLocal 的 primed_）。
 }
 
 ClipboardSync::~ClipboardSync()
@@ -124,7 +125,8 @@ void ClipboardSync::Stop()
 void ClipboardSync::Loop()
 {
     while (running_) {
-        if (enabled_) PollLocal();
+        // 历史照记：停掉同步只是不往外发，本机复制过什么仍要能在界面里看到 / 再复制
+        PollLocal();
         std::this_thread::sleep_for(std::chrono::milliseconds(400));
     }
 }
@@ -142,7 +144,8 @@ void ClipboardSync::PollLocal()
     }
 
     std::string text;
-    if (!clipboard_->ReadText(&text) || text.empty()) return;
+    const bool readOk = clipboard_->ReadText(&text);
+    if (!readOk || text.empty()) return;
 
     bool skip = false;
     {
@@ -163,7 +166,13 @@ void ClipboardSync::PollLocal()
     entry.timeSec = static_cast<long long>(std::time(nullptr));
     history_.Add(entry);
 
-    if (transfers_ != nullptr) {
+    // 首帧读到的是「启动前就在剪贴板里的内容」：记历史，但不替用户广播给对端
+    if (!primed_) {
+        primed_ = true;
+        return;
+    }
+    // 只记本机历史；同步关掉（自建组）时到此为止，不外发
+    if (enabled_ && transfers_ != nullptr) {
         ClipMessage message;
         message.kind = entry.kind;
         message.text = entry.text;
@@ -199,6 +208,7 @@ bool ClipboardSync::CopyToClipboard(const std::string& text)
 
 void ClipboardSync::ApplyRemote(const ClipMessage& clip, const std::string& fromName)
 {
+    if (!enabled_) return;        // 同步关着：对端发来也不往本机剪贴板上写
     if (clip.text.empty()) return;
 
     // 先写系统剪贴板，再记"这次是我写的"

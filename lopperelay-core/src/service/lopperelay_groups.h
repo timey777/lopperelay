@@ -3,8 +3,9 @@
 //
 // 背景：原来的 LoppeRelayService = 一个身份 = 一个密码。现在要"默认共享组 + 自建组
 // 同时在线"，所以用一个管理器持有多个 LoppeRelayService，每组一个实例：
-//   · 默认共享组（密码 lopperelay-demo-2026）：发文件要先问对方同意；参与系统剪贴板同步。
-//   · 自建组（用户自己的密码）：发文件/剪贴板都免确认；不碰系统剪贴板。
+//   · 默认共享组（密码 lopperelay-demo-2026）：发文件要先问对方同意；剪贴板同步默认关。
+//   · 自建组（用户自己的密码）：发文件/剪贴板都免确认；剪贴板同步默认开。
+// 剪贴板开关可以在界面上改，结果写进 groups.cfg（clipboard=0/1）；新建组按上面的默认值。
 //
 // 每组独立的：身份（tag）、会话、设备列表、线程池、收件子目录。
 // 同一个人的同一台设备，在不同组里是不同的 id —— 这是对的，组就是隔离边界。
@@ -109,8 +110,13 @@ public:
     // 所有组的任务汇总，每条已带上 groupId / groupName。
     std::vector<transport::TransferJob> allJobs() const;
 
-    // 剪贴板：只有默认组有；返回 nullptr 表示当前没有系统剪贴板同步。
+    // 剪贴板：默认组那一份（本机历史 + 写系统剪贴板）。没有组时返回 nullptr。
+    // 该组参不参与跨设备同步由 clipboardEnabled 决定，与「能不能复制」无关。
     transport::ClipboardSync* clipboard() const;
+
+    // 打开 / 关闭默认组的跨设备剪贴板同步，立刻落盘（groups.cfg 的 clipboard= 行）。
+    // 只影响同步（广播 / 接收），历史与本机"复制"不受影响。
+    bool SetDefaultClipboardEnabled(bool enabled);
 
     // ── 事件 ──
     using GroupListChanged = std::function<void()>;
@@ -140,13 +146,15 @@ private:
     void NotifyGroupList();
     void WireGroup(LoppeRelayService& service, const std::string& groupId);
 
-    // 组配置持久化：一组三行（id/name/key，可选 shared=1），字段 hex 编码，存派生密钥不存密码。
+    // 组配置持久化：一组四行（id/name/key，可选 shared=1 / clipboard=0|1），字段 hex 编码，
+    // 存派生密钥不存密码。
     void SaveConfig();
     void LoadGroups(bool demo);
     // AddGroup 与配置恢复共用的加组路径。authKey 为 32 字节派生密钥。
+    // clipboard = 该组是否参与跨设备剪贴板同步（组创建时的默认值，之后可在界面上改并落盘）。
     bool StartGroup(const std::string& tag, const std::string& name,
                     const std::uint8_t* authKey, const std::string& baseInbox,
-                    bool demo, bool shared, std::string* error);
+                    bool demo, bool shared, bool clipboard, std::string* error);
 
     std::vector<std::unique_ptr<Entry>> groups_;
     IPeerSource::UiPost uiPost_;

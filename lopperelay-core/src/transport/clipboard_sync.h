@@ -100,6 +100,7 @@ private:
 
     std::atomic<bool> running_{false};
     std::atomic<bool> enabled_{true};
+    bool              primed_ = false;   // 首帧历史已记过（只记不广播）
     std::thread       worker_;
 
     // UI 线程的"复制"和 worker 线程的轮询都会动下面四个字段

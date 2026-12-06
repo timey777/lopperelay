@@ -183,11 +183,13 @@ void LoppeRelayService::Start()
     }
     transfers_.AttachLink(link_.get());
 
-    // 只有共享组建系统剪贴板：自建组是"隔离的私密通道"，不碰系统剪贴板，
-    // 否则多个身份同时轮询/写回同一个系统剪贴板会互相覆盖。
-    if (clipboardEnabled_ && !clipboard_) {
+    // 每个组都有 ClipboardSync：它同时管「本机历史 + 写系统剪贴板」和「跨设备同步」。
+    // clipboardEnabled_ 只决定要不要同步（轮询/广播），不影响界面上的"复制"——
+    // 复制只是把一段文字写进本机系统剪贴板，跟组参不参与同步无关。
+    if (!clipboard_) {
         clipboard_.reset(
             new transport::ClipboardSync(&transfers_, transport::CreateClipboard()));
+        clipboard_->SetEnabled(clipboardEnabled_);
     }
     // 对端发来的剪贴板：写回本机 + 记历史（在传输层的工作线程上，本身不碰控件）
     transfers_.SetOnClip([this](const transport::ClipMessage& clip, const std::string& from) {

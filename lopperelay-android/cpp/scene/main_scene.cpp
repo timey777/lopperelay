@@ -81,6 +81,8 @@ bool MainScene::setup()
         __android_log_print(ANDROID_LOG_ERROR, kLogTag, "InitDefault failed: %s", err.c_str());
     }
     deviceName_ = groups_.deviceName();
+    // 同步开关初值跟组配置（共享组默认关、自建组默认开）
+    if (auto* svc = groups_.defaultService()) syncOn_ = svc->clipboardEnabled();
 
     return true;
 }
@@ -99,6 +101,8 @@ void MainScene::onControlsSynced(loppe::ResolvedNode* subtreeRoot)
     loppe::app::EnableDialogDrag(this, "dlg-share", "share-head");
     loppe::app::BlockDialogDrag(this, "share-close");
     BindActions();
+    SetClassById("switch-clip", "switch-on", syncOn_);
+    SetClassById("switch-clip", "switch-off", !syncOn_);
     Refresh();
     // 同步点补弹早到的分享：大文件复制耗时，OnSharedFile 可能赶在本次同步之前
     // 执行（那时 share-list 还不存在，弹面板会静默失败），这里兜住
@@ -193,6 +197,14 @@ void MainScene::BindActions()
 
     // 系统分享弹窗关闭
     onClick("#share-close", [this](loppe::UIEventSystem::UIEvent&) { HideSharePick(); });
+
+    // 剪贴板同步开关：只切默认组的同步（广播 / 接收），写进 groups.cfg；历史与本机复制不受影响
+    onClick("#switch-clip", [this](loppe::UIEventSystem::UIEvent&) {
+        syncOn_ = !syncOn_;
+        groups_.SetDefaultClipboardEnabled(syncOn_);
+        SetClassById("switch-clip", "switch-on", syncOn_);
+        SetClassById("switch-clip", "switch-off", !syncOn_);
+    });
 }
 
 void MainScene::Refresh()

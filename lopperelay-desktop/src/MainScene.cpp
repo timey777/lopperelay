@@ -320,6 +320,9 @@ bool AppMainScene::setup()
         LOPPE_ERROR("InitDefault failed: " << err);
     }
 
+    // 开关初值跟组配置走：共享组默认关、自建组默认开（groups.cfg 的 clipboard= 行）
+    if (auto* svc = groups_.defaultService()) syncOn_ = svc->clipboardEnabled();
+
     // 剪贴板历史一变（本机复制 / 对端发来 / 界面删除）就回 UI 线程重画动态流。
     // 模型回调发生在工作线程，不能直接碰控件。
     if (auto* clip = groups_.clipboard()) {
@@ -622,7 +625,8 @@ void AppMainScene::RebuildStream()
             const auto items = clip->history().entries();
             if (i >= items.size()) return;
             // 写回系统剪贴板；CopyToClipboard 内部抑制轮询回环广播
-            clip->CopyToClipboard(items[i].text);
+            if (!clip->CopyToClipboard(items[i].text))
+                LOPPE_WARN("[clip] 复制失败：系统剪贴板可能被别的程序占用，再点一次");
         });
         onClick("#clip-del-" + suffix, [this, i](UIEventSystem::UIEvent&) {
             // 拆掉正在派发的行要推后；Remove 的回调也会 post 一次刷新（DSL 对比兜底）
@@ -788,7 +792,8 @@ void AppMainScene::BindActions()
     // 别改回"两个节点互斥显隐"——隐藏的那个不占位，底栏整排会跟着左右跳。
     onClick("#switch-clip", [this](UIEventSystem::UIEvent&) {
         syncOn_ = !syncOn_;
-        if (auto* clip = groups_.clipboard()) clip->SetEnabled(syncOn_);
+        // 只切默认组的同步开关，并立刻落盘；历史 / 本机复制不受影响
+        groups_.SetDefaultClipboardEnabled(syncOn_);
         SetClassById("switch-clip", "switch-on", syncOn_);
         SetClassById("switch-clip", "switch-off", !syncOn_);
     });

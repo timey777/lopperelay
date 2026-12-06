@@ -30,10 +30,12 @@ exe lopperelay_desktop {
     output  = LoppeRelay
     # 源码自动发现（**.c / **.cpp，含子目录；新增源文件不用改本文件）
     sources = [ src/**.c, src/**.cpp ]
-    # Windows 程序图标：只有 Windows 才编这个 .rc（Linux 目标是 ELF，不吃资源段）
+    # 图标：src/icon.png 编进二进制（窗口 / 任务栏，跨平台）；
+    #       src/icon.rc 只在 Windows 编进资源段（资源管理器里的文件图标）
+    embed   = [ src/icon.png ]
     if os == windows { sources += [ src/icon.rc ] }
     # IDE 树用（不参与编译；glob 或普通文件名都行，匹配不到的模式自动跳过）
-    view    = [ "src/**.h", ui/main.lui, ui/panel_*.lui, README.md ]
+    view    = [ "src/**.h", "src/**.png", ui/main.lui, ui/panel_*.lui, README.md ]
     include = [ src, ${cur_dir}/../lopperelay-core/src, ${pkg}/include ]
     # 渲染后端：默认 OpenGL（显卡驱动）。要改成纯 CPU 渲染（不加载显卡驱动、内存小很多），
     # 把下面这行换成：define = [ LOPPE_STATIC, LOPPE_RENDER_CPU ]（main.cpp 会据此切换）

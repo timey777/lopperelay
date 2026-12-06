@@ -24,6 +24,12 @@
                   padding-top: 14px; padding-bottom: 14px; }
     /* 区域标签压在卡片之下：比设备名小、比设备名浅 */
     .section    { font-size: 12px; font-weight: bold; color: #858d94; }
+    /* 剪贴板同步开关：单节点，两态靠 class 切（class 名与桌面端同一套） */
+    .switch     { width: 36px; height: 20px; border-radius: 10px; }
+    .switch-dot { width: 16px; height: 16px; border-radius: 8px; background-color: #ffffff; }
+    .switch-on  { background-color: #287ab4; padding-right: 2px; }
+    .switch-off { background-color: #d5dee5; padding-left: 2px; }
+    .switchlabel{ font-size: 11px; color: #858d94; margin-left: 6px; }
     .rows       { width: 100%; margin-top: 12px; }
 
     /* 卡片：和桌面同一套 class，尺寸按触控放大 */
@@ -89,8 +95,8 @@
                   margin-right: 10px; }
     .ckind-t    { font-size: 10px; color: #949ca4; }
     .ctop-t     { font-size: 10px; color: #a2aab2; }
-    .ctext      { font-size: 12px; color: #1a1c1f; margin-top: 3px;
-                  width: 100%; max-height: 60px; overflow: hidden; }
+    .ctext      { font-size: 12px; color: #1a1c1f; margin-top: 3px; width: 100%; }
+    .clipbox    { width: 100%; max-height: 60px; overflow-y: auto; overflow-x: hidden; }
     .clip-act   { padding-left: 6px; padding-right: 6px; border-radius: 5px; }
     .clip-act-t { font-size: 11px; color: #5b8fb5; }
     .clip-act-del { margin-left: 5px; }
@@ -123,6 +129,9 @@
     .files      { display: flex; flex-direction: column; flex-grow: 1; flex-shrink: 1; }
     .streamhead { display: flex; flex-direction: row; align-items: center; flex-shrink: 0; }
     .stream     { display: flex; flex-direction: column; flex-grow: 1; flex-shrink: 1; }
+    .switch     { display: flex; align-items: center; }
+    .switch-on  { justify-content: flex-end; }
+    .switch-off { justify-content: flex-start; }
     .clip       { display: flex; flex-direction: row; align-items: flex-start; }
     .ckind      { display: flex; align-items: center; justify-content: center; }
     .cbody      { display: flex; flex-direction: column; flex-grow: 1; flex-shrink: 1; }
@@ -167,7 +176,9 @@ panel(id="root", class="app") {
         /* 上栏：传输历史（BuildUnifiedStreamDsl）。收到的/发出去的按时间混排，自己滚 */
         panel(class="head streamhead") {
             text(class="section", value="传输历史"),
-            panel(class="fill")
+            panel(class="fill"),
+            panel(id="switch-clip", class="switch switch-on") { panel(class="switch-dot") },
+            text(class="switchlabel", value="同步")
         },
         panel(id="list-clip", class="stream") {},
 
