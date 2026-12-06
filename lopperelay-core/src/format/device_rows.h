@@ -13,6 +13,7 @@
 //
 // 图标是画出来的（带边框的小块），不用图片资源，所以两端都不会缺图。
 
+#include <functional>
 #include <string>
 
 #include "model/device_registry.h"
@@ -26,7 +27,10 @@ std::string BuildDeviceRowsDsl(const DeviceRegistry& registry);
 // 多组版本：接收所有组的发送目标，每张卡带 id="dev-<序号>" 供拖放命中。
 // id 里的序号就是 targets 的下标，界面命中后用同一个下标回查 groupId/peerId。
 // 卡片上还会显示组名小标（多组时区分同一台设备在不同组里的身份）。
-std::string BuildTargetRowsDsl(const std::vector<SendTarget>& targets);
+// isSelected 非空时，选中的卡片额外带 class="device-sel"（两端 .lui 各自定义样式）。
+std::string BuildTargetRowsDsl(
+    const std::vector<SendTarget>& targets,
+    const std::function<bool(const SendTarget&)>& isSelected = {});
 
 // 注：文件/记录相关行在 format/transfer_rows.h（收件目录浏览、统一动态流）。
 

@@ -2,6 +2,7 @@
 
 #include <android/log.h>
 
+#include <algorithm>
 #include <chrono>
 #include <exception>
 #include <filesystem>
@@ -109,7 +110,7 @@ void MainScene::onControlsSynced(loppe::ResolvedNode* subtreeRoot)
     if (!pendingShares_.empty()) {
         auto paths = std::move(pendingShares_);
         pendingShares_.clear();
-        for (auto& path : paths) ShowSharePick(path);
+        DistributeFiles(paths);
     }
 }
 
@@ -229,7 +230,21 @@ void MainScene::Refresh()
 void MainScene::RebuildRows()
 {
     const auto targets = groups_.sendTargets();
-    const std::string dsl = lopperelay::BuildTargetRowsDsl(targets);
+
+    // 选中的目标不在列表里了（设备下线超时/退组）就清掉，免得发给一个不存在的 peerId
+    selectedTargets_.erase(
+        std::remove_if(selectedTargets_.begin(), selectedTargets_.end(),
+                       [&targets](const SelectedTarget& s) {
+                           for (const auto& t : targets)
+                               if (t.groupId == s.groupId && t.peerId == s.peerId) return false;
+                           return true;
+                       }),
+        selectedTargets_.end());
+
+    const std::string dsl = lopperelay::BuildTargetRowsDsl(
+        targets, [this](const lopperelay::SendTarget& t) {
+            return IsDeviceSelected(t.groupId, t.peerId);
+        });
     if (dsl == lastRowsDsl_ && (dsl.empty() || rowsView_.valid())) return;
     lastRowsDsl_ = dsl;
 
@@ -246,6 +261,72 @@ void MainScene::RebuildRows()
     }
     rowsView_ = loppe::ComponentInstantiator::SpawnElementViewUnderId(
         this, "device-rows", snippet, getDocumentRuntime());
+
+    // 挂载之后绑：点卡片 = 切换选中（可多选）
+    for (std::size_t i = 0; i < targets.size(); ++i) {
+        const std::string gid = targets[i].groupId;
+        const std::string pid = targets[i].peerId;
+        onClick("#dev-" + std::to_string(i), [this, gid, pid](loppe::UIEventSystem::UIEvent&) {
+            ToggleDeviceSelected(gid, pid);
+            RebuildRows();
+        });
+    }
+}
+
+void MainScene::ToggleDeviceSelected(const std::string& groupId, const std::string& peerId)
+{
+    for (auto it = selectedTargets_.begin(); it != selectedTargets_.end(); ++it) {
+        if (it->groupId == groupId && it->peerId == peerId) {
+            selectedTargets_.erase(it);
+            return;
+        }
+    }
+    selectedTargets_.push_back(SelectedTarget{groupId, peerId});
+}
+
+bool MainScene::IsDeviceSelected(const std::string& groupId, const std::string& peerId) const
+{
+    for (const auto& s : selectedTargets_) {
+        if (s.groupId == groupId && s.peerId == peerId) return true;
+    }
+    return false;
+}
+
+// 分享进来的一批文件：有选中就发选中的每台；没选中但只有一台在线就直接发；否则弹选择框
+void MainScene::DistributeFiles(const std::vector<std::string>& paths)
+{
+    if (paths.empty()) return;
+
+    const auto targets = groups_.sendTargets();
+    std::vector<SelectedTarget> live;
+    for (const auto& sel : selectedTargets_) {
+        for (const auto& t : targets) {
+            if (t.groupId == sel.groupId && t.peerId == sel.peerId) {
+                live.push_back(sel);
+                break;
+            }
+        }
+    }
+    if (!live.empty()) {
+        for (const auto& sel : live) {
+            if (auto* svc = groups_.service(sel.groupId))
+                for (const auto& p : paths) svc->SendFile(p, sel.peerId, std::string());
+        }
+        return;
+    }
+
+    std::vector<const lopperelay::SendTarget*> online;
+    for (const auto& t : targets) {
+        if (t.online) online.push_back(&t);
+    }
+    if (online.size() == 1) {
+        if (auto* svc = groups_.service(online.front()->groupId))
+            for (const auto& p : paths) svc->SendFile(p, online.front()->peerId, std::string());
+        return;
+    }
+
+    // 多台且没选：弹选择面板（安卓一次分享一般一个文件，其余排队等下一次）
+    ShowSharePick(paths.front());
 }
 
 // 传输历史：和桌面右栏同一份内容（BuildUnifiedStreamDsl）——收到的、发出去的
@@ -521,7 +602,8 @@ void MainScene::OnSharedFile(const std::string& path)
         pendingShares_.push_back(path);
         return;
     }
-    ShowSharePick(path);
+    // 和桌面拖入/粘贴同一套规则：选中设备 → 直接发；只有一台在线 → 直接发；否则弹选择框
+    DistributeFiles({path});
 }
 
 void MainScene::ShowSharePick(const std::string& path)

@@ -25,6 +25,7 @@
 #endif
 
 #include "loppe.h"
+#include "transport/clipboard.h"   // Ctrl+V 读剪贴板里的文件列表
 
 namespace loppe {
 namespace {
@@ -534,7 +535,23 @@ bool AppMainScene::AnyValid(const std::vector<ElementView>& views)
 
 bool AppMainScene::RebuildRows()
 {
-    const std::string dsl = lopperelay::BuildTargetRowsDsl(groups_.sendTargets());
+    const auto targets = groups_.sendTargets();
+
+    // 选中的目标如果已经不在列表里（设备下线超时/退组），顺手清掉，
+    // 否则 Ctrl+V 会往一个不存在的 peerId 发。
+    selectedTargets_.erase(
+        std::remove_if(selectedTargets_.begin(), selectedTargets_.end(),
+                       [&targets](const SelectedTarget& s) {
+                           for (const auto& t : targets)
+                               if (t.groupId == s.groupId && t.peerId == s.peerId) return false;
+                           return true;
+                       }),
+        selectedTargets_.end());
+
+    const std::string dsl = lopperelay::BuildTargetRowsDsl(
+        targets, [this](const lopperelay::SendTarget& t) {
+            return IsDeviceSelected(t.groupId, t.peerId);
+        });
     if (dsl == lastRowsDsl_ && AnyValid(rowsView_)) return false;
     lastRowsDsl_ = dsl;
 
@@ -549,6 +566,16 @@ bool AppMainScene::RebuildRows()
     }
     rowsView_ = ComponentInstantiator::SpawnElementViewsUnderId(
         this, "device-rows", snippet, getDocumentRuntime());
+
+    // 挂载之后绑：点卡片 = 切换选中（可多选）。重建后重绑，Replace 语义不会叠加。
+    for (std::size_t i = 0; i < targets.size(); ++i) {
+        const std::string gid = targets[i].groupId;
+        const std::string pid = targets[i].peerId;
+        onClick("#dev-" + std::to_string(i), [this, gid, pid](UIEventSystem::UIEvent&) {
+            ToggleDeviceSelected(gid, pid);
+            RebuildRows();   // DSL 里带 device-sel，选中变了才重建
+        });
+    }
     return true;
 }
 
@@ -904,9 +931,10 @@ void AppMainScene::HideSettings()
     SetClassById("dlg-settings", "none", true);
 }
 
-void AppMainScene::ShowPickTarget(const std::string& path)
+void AppMainScene::ShowPickTarget(const std::vector<std::string>& paths)
 {
-    pickPath_ = path;
+    if (paths.empty()) return;
+    pickPaths_ = paths;
     const auto targets = groups_.sendTargets();
     std::string rows;
     for (std::size_t i = 0; i < targets.size(); ++i) {
@@ -918,9 +946,14 @@ void AppMainScene::ShowPickTarget(const std::string& path)
         rows += "\") }";
     }
     if (rows.empty()) rows = "text(class=\"dlg-sub\", value=\"当前没有已认证的设备\")";
-    SetTextById("pick-sub", "选择把「" +
-                std::filesystem::path(lopperelay::util::PathFromUtf8(path)).filename().string() +
-                "」发给谁");
+    std::string what;
+    if (paths.size() == 1) {
+        what = std::filesystem::path(lopperelay::util::PathFromUtf8(paths[0]))
+                   .filename().string();
+    } else {
+        what = std::to_string(paths.size()) + " 个文件";
+    }
+    SetTextById("pick-sub", "选择把「" + what + "」发给谁");
 
     LoppeParser parser;
     const AstSnippet snippet = parser.parse(rows);
@@ -936,7 +969,8 @@ void AppMainScene::ShowPickTarget(const std::string& path)
         const std::string groupId = targets[i].groupId;
         const std::string peerId = targets[i].peerId;
         onClick(id, [this, groupId, peerId](UIEventSystem::UIEvent&) {
-            SendToTarget(groupId, peerId, pickPath_);
+            // 一次拖入/粘贴可能是一批：选完目标，整批发给这一台
+            for (const auto& p : pickPaths_) SendToTarget(groupId, peerId, p);
             HidePickTarget();
         });
     }
@@ -980,16 +1014,90 @@ int AppMainScene::HitTestDevice(double x, double y) const
     return -1;
 }
 
+void AppMainScene::ToggleDeviceSelected(const std::string& groupId, const std::string& peerId)
+{
+    for (auto it = selectedTargets_.begin(); it != selectedTargets_.end(); ++it) {
+        if (it->groupId == groupId && it->peerId == peerId) {
+            selectedTargets_.erase(it);
+            return;
+        }
+    }
+    selectedTargets_.push_back(SelectedTarget{groupId, peerId});
+}
+
+bool AppMainScene::IsDeviceSelected(const std::string& groupId, const std::string& peerId) const
+{
+    for (const auto& s : selectedTargets_) {
+        if (s.groupId == groupId && s.peerId == peerId) return true;
+    }
+    return false;
+}
+
+// 拖进窗口 / 粘贴 / 分享下来的一批文件，统一从这里分发：
+//   ① 有选中设备 → 每台都发（多选 = 一次发多台）
+//   ② 没选中，但只有一台在线设备 → 直接发它，不再弹选择框
+//   ③ 其余情况 → 弹"选择接收方"，选完把整批都发给那一台
+void AppMainScene::DistributeFiles(const std::vector<std::string>& paths)
+{
+    if (paths.empty()) return;
+
+    const auto targets = groups_.sendTargets();
+
+    // 选中项按 targets 过滤一遍：已经不在列表里的不发
+    std::vector<SelectedTarget> live;
+    for (const auto& sel : selectedTargets_) {
+        for (const auto& t : targets) {
+            if (t.groupId == sel.groupId && t.peerId == sel.peerId) {
+                live.push_back(sel);
+                break;
+            }
+        }
+    }
+    if (!live.empty()) {
+        for (const auto& sel : live) {
+            for (const auto& path : paths) SendToTarget(sel.groupId, sel.peerId, path);
+        }
+        LOPPE_INFO("[send] " << paths.size() << " 个文件 → " << live.size() << " 台选中设备");
+        return;
+    }
+
+    std::vector<const lopperelay::SendTarget*> online;
+    for (const auto& t : targets) {
+        if (t.online) online.push_back(&t);
+    }
+    if (online.size() == 1) {
+        for (const auto& path : paths)
+            SendToTarget(online.front()->groupId, online.front()->peerId, path);
+        LOPPE_INFO("[send] 只有一台在线设备，直接发给 " << online.front()->peerName);
+        return;
+    }
+
+    ShowPickTarget(paths);
+}
+
+void AppMainScene::PasteFilesFromClipboard()
+{
+    // 和"拖进窗口"同一条路：剪贴板里是文件列表（资源管理器 Ctrl+C）才动作
+    auto clipboard = lopperelay::transport::CreateClipboard();
+    std::vector<std::string> paths;
+    if (!clipboard || !clipboard->ReadFiles(&paths)) {
+        LOPPE_INFO("[paste] 剪贴板里没有文件（先在资源管理器里复制文件/文件夹）");
+        return;
+    }
+    LOPPE_INFO("[paste] 剪贴板里读到 " << paths.size() << " 项");
+    DistributeFiles(paths);
+}
+
 void AppMainScene::QueueDrop(const std::string& path, double x, double y)
 {
-    // 有坐标：命中设备卡 → 直接发给那台；否则弹选择框
+    // 有坐标：命中设备卡 → 直接发给那台；否则走同一套分发（选中 / 单台 / 弹选择框）
     if (x >= 0 && y >= 0) {
         const int hit = HitTestDevice(x, y);
         if (hit >= 0 && static_cast<std::size_t>(hit) < deviceHits_.size()) {
             SendToTarget(deviceHits_[hit].groupId, deviceHits_[hit].peerId, path);
             return;
         }
-        ShowPickTarget(path);
+        DistributeFiles({path});
         return;
     }
     // 没有坐标（命令行 --send）：等第一台设备认证后发给它

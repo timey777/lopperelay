@@ -62,6 +62,9 @@
                   padding-top: 12px; padding-bottom: 12px; }
     .device:hover   { border-color: #97c5e0; background-color: #f2f9fd; }
     .device-off     { background-color: #f3f8fb; border-color: #dde5eb; }
+    /* 选中（可多选）：点卡片切换；Ctrl+V / 拖到空白发给选中的这几台。
+       放在 .device-off 之后，离线卡被选中时也要看得出来 */
+    .device-sel     { background-color: #e8f3fb; border-color: #287ab4; border-width: 2px; }
     .dev-icon       { width: 28px; height: 28px; border-radius: 7px;
                       background-color: #eef3f8; margin-right: 11px; }
     .dev-icon-off   { background-color: #eaf0f5; }

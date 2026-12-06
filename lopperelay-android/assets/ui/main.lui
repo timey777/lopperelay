@@ -38,6 +38,8 @@
                   padding-left: 14px; padding-right: 14px; margin-bottom: 10px; }
     .device:active  { background-color: #eff6fb; border-color: #a6c8de; }
     .device-off     { background-color: #f8fbfd; border-color: #dde5eb; }
+    /* 选中（可多选）：点卡片切换；分享/粘贴发的就是选中的这几台 */
+    .device-sel     { background-color: #e8f3fb; border-color: #287ab4; border-width: 2px; }
     .dev-icon       { width: 36px; height: 36px; border-radius: 10px;
                       background-color: #eef3f8; margin-right: 12px; }
     .dev-icon-off   { background-color: #eef3f7; }

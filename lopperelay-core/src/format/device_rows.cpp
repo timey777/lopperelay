@@ -17,7 +17,9 @@ const char* IconClass(Platform platform, bool offline)
 
 }  // namespace
 
-std::string BuildTargetRowsDsl(const std::vector<SendTarget>& targets)
+std::string BuildTargetRowsDsl(
+    const std::vector<SendTarget>& targets,
+    const std::function<bool(const SendTarget&)>& isSelected)
 {
     if (targets.empty()) {
         return "panel(class=\"device device-off\") {"
@@ -37,6 +39,7 @@ std::string BuildTargetRowsDsl(const std::vector<SendTarget>& targets)
         rows += std::to_string(i);
         rows += "\", class=\"device";
         rows += offline ? " device-off" : "";   // 没会话：整张卡降饱和，和"在线但还没握手"区分开
+        if (isSelected && isSelected(t)) rows += " device-sel";
         rows += "\") {";
 
         rows += " panel(class=\"dev-icon";

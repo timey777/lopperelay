@@ -10,6 +10,7 @@
 #    define NOMINMAX
 #  endif
 #  include <windows.h>
+#  include <shellapi.h>   // DragQueryFileW / HDROP（CF_HDROP 文件剪贴板）
 #endif
 
 namespace lopperelay {
@@ -93,6 +94,29 @@ public:
         ::CloseClipboard();
         return true;
     }
+
+    // 文件剪贴板（资源管理器 Ctrl+C）：CF_HDROP 里是一串宽字符绝对路径
+    bool ReadFiles(std::vector<std::string>* paths) override
+    {
+        if (paths == nullptr) return false;
+        paths->clear();
+        if (!::OpenClipboard(nullptr)) return false;
+        if (HANDLE handle = ::GetClipboardData(CF_HDROP)) {
+            if (auto drop = static_cast<HDROP>(handle)) {
+                const UINT count = ::DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
+                for (UINT i = 0; i < count; ++i) {
+                    const UINT len = ::DragQueryFileW(drop, i, nullptr, 0);
+                    if (len == 0) continue;
+                    std::wstring wide(len + 1, L'\0');
+                    if (::DragQueryFileW(drop, i, &wide[0], len + 1) == 0) continue;
+                    std::string utf8 = WideToUtf8(wide.c_str(), static_cast<int>(len));
+                    if (!utf8.empty()) paths->push_back(std::move(utf8));
+                }
+            }
+        }
+        ::CloseClipboard();
+        return !paths->empty();
+    }
 };
 
 #else
@@ -104,14 +128,25 @@ public:
     std::uint64_t Sequence() override { return 0; }
     bool ReadText(std::string*) override { return false; }
     bool WriteText(const std::string&) override { return false; }
+    bool ReadFiles(std::vector<std::string>*) override { return false; }
 };
 
 #endif
 
 }  // namespace
 
+namespace {
+ClipboardFactory g_factory = nullptr;
+}
+
+void SetClipboardFactory(ClipboardFactory factory)
+{
+    g_factory = factory;
+}
+
 std::unique_ptr<IClipboard> CreateClipboard()
 {
+    if (g_factory) return g_factory();
 #if defined(_WIN32)
     return std::unique_ptr<IClipboard>(new Win32Clipboard());
 #else

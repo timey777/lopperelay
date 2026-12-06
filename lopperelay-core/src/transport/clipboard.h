@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace lopperelay {
 namespace transport {
@@ -27,11 +28,21 @@ public:
 
     virtual bool ReadText(std::string* text) = 0;
     virtual bool WriteText(const std::string& text) = 0;
+
+    // 剪贴板里是"文件列表"时返回 true（资源管理器里 Ctrl+C 出来的那些）。
+    // 返回的是绝对路径；不支持文件剪贴板的平台直接返回 false。
+    virtual bool ReadFiles(std::vector<std::string>* paths) = 0;
 };
 
 // 返回当前平台的实现；不可用时返回一个 Available() = false 的对象（不返回 nullptr，
 // 上层就不用到处判空）
 std::unique_ptr<IClipboard> CreateClipboard();
+
+// 工厂注入：core 刻意不依赖 loppe 引擎，平台实现由宿主在启动时换进来
+//（桌面端 = 引擎的 loppe::Clipboard，三端统一；不注入时用本文件自带的实现）。
+// 传 nullptr = 恢复内置实现。必须在第一次 CreateClipboard() 之前调。
+using ClipboardFactory = std::unique_ptr<IClipboard> (*)();
+void SetClipboardFactory(ClipboardFactory factory);
 
 }  // namespace transport
 }  // namespace lopperelay

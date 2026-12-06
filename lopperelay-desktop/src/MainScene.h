@@ -53,9 +53,12 @@ public:
 
     // 文件被拖进窗口。落点坐标由宿主在 drop 回调瞬间取好传进来（窗口客户区坐标）：
     //   · 落在某张设备卡上 → 直接发给那台设备
-    //   · 落在空白处        → 弹"选择接收方"框
+    //   · 落在空白处        → 有选中设备就发选中的；只有一台在线就直接发；否则弹选择框
     // 坐标 (x,y) < 0 表示没有坐标（命令行 --send），走"发给第一台已认证设备"的老路。
     void onFileDropped(const std::string& path, double x = -1.0, double y = -1.0);
+
+    // Ctrl+V：剪贴板里是文件列表就按"拖入"同一套规则发出去（宿主 onKey 调）
+    void PasteFilesFromClipboard();
 
     void setWindowHost(IWindowHost* host) { windowHost_ = host; }
     void setLaunchOptions(const LaunchOptions& options) { options_ = options; }
@@ -102,6 +105,14 @@ private:
                       const std::string& path);
     void FlushPendingDrops(const std::string& groupId, const std::string& peerId);
 
+    // 设备卡多选：点卡片切换；选中的那几台就是 Ctrl+V / 拖到空白的接收方
+    struct SelectedTarget { std::string groupId; std::string peerId; };
+    void ToggleDeviceSelected(const std::string& groupId, const std::string& peerId);
+    bool IsDeviceSelected(const std::string& groupId, const std::string& peerId) const;
+    // 一批文件按同一套规则分发：有选中 → 发选中的每台；没有选中但只有一台在线 → 发它；
+    // 否则弹"选择接收方"（整批发给选中的那一台）。
+    void DistributeFiles(const std::vector<std::string>& paths);
+
     // 命中：客户区坐标落在哪张设备卡上，返回 target 索引（-1=没命中）
     int HitTestDevice(double x, double y) const;
 
@@ -114,7 +125,7 @@ private:
     // 弹窗
     void ShowSettings();
     void HideSettings();
-    void ShowPickTarget(const std::string& path);
+    void ShowPickTarget(const std::vector<std::string>& paths);
     void HidePickTarget();
     void ShowIncoming(const lopperelay::IncomingRequest& req);
     void HideIncoming();
@@ -130,6 +141,7 @@ private:
     lopperelay::LoppeRelayGroups groups_;
     LaunchOptions       options_;
     IWindowHost*        windowHost_ = nullptr;
+    std::vector<SelectedTarget> selectedTargets_;   // 设备卡多选（顺序无关）
 
     // 挂载出来的元素句柄，一棵顶层节点一个。
     // 必须用复数版接口拿全部：单数版只返回第一棵，remove() 也只摘第一棵。
@@ -169,7 +181,7 @@ private:
     std::string         uiRel_;
 
     // 当前待选/待确认的上下文（弹窗按钮回调用）
-    std::string         pickPath_;
+    std::vector<std::string> pickPaths_;   // 这一批待发的文件（一次拖入/粘贴可能多个）
     lopperelay::IncomingRequest incoming_;
 
     // 命中用的设备卡屏幕矩形快照（每次 RebuildRows 后刷新）

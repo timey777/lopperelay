@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "app_delegate.h"
+#include "engine_clipboard.h"   // 剪贴板接到引擎（三端统一，文本 + 文件）
 #include "lopperelay_core.h"
 
 #if defined(_WIN32)
@@ -147,6 +148,9 @@ void InstallTerminateHandler()
 int main(int argc, char* argv[])
 {
     InstallTerminateHandler();
+    // core 的剪贴板换成引擎实现（Windows = CF_HDROP，Linux = X11 selection）。
+    // 必须在第一次创建服务（InitDefault → ClipboardSync）之前。
+    InstallEngineClipboard();
 #if defined(_WIN32)
     const std::vector<std::string> args = Utf8Args();
 #else
