@@ -7,6 +7,7 @@
 #include "loppe.h"
 
 #include "MainScene.h"
+#include "embed_assets.h"   // loppe-cli 按 build.lpj 的 `embed` 生成（内嵌资源）
 
 #if defined(_WIN32)
 #  ifndef WIN32_LEAN_AND_MEAN
@@ -78,6 +79,11 @@ public:
         (void)width;
         (void)height;
         loppe::Logger::setEnabled(true);
+
+        // 窗口图标：把内嵌的 icon.png 交给引擎（解码 / 缩放 / 交给平台都在引擎里；
+        // 单文件 exe 旁边没有 png 时图标也对）
+        if (const loppe_embed::Asset* icon = loppe_embed::Find("src/icon.png"))
+            setWindowIcon(icon->data, icon->size);
 
         win_ = getWindowHandle();
         ApplyBorderless();

@@ -87,7 +87,8 @@ public:
     void SetRequireConfirm(bool require) { requireConfirm_ = require; }
     bool requireConfirm() const { return requireConfirm_; }
 
-    // 自建组不参与系统剪贴板同步：只有共享组建 ClipboardSync。
+    // 该组参不参与跨设备剪贴板同步（自建组 = false）。
+    // 不影响历史 / 界面"复制"：那两件事与本机系统剪贴板打交道，与组无关。
     // 同样要在 SignIn 前设。
     void SetClipboardEnabled(bool enabled) { clipboardEnabled_ = enabled; }
     bool clipboardEnabled() const { return clipboardEnabled_; }

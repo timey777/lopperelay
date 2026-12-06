@@ -337,6 +337,19 @@ bool TestRowRouting(std::string* report)
     const std::string mixed =
         BuildUnifiedStreamDsl({canceled}, oneText, StreamFilter::All);
     if (mixed != textOnly) return Fail(report, "取消的任务占了位");
+
+    // 剪贴板正文必须全量显示：长文本不截断，换行/引号/反斜杠按 DSL 规则转义
+    transport::ClipEntry longText;
+    longText.kind = ClipKind::Text;
+    longText.fromName = "pc";
+    longText.text = std::string(600, 'x') + "\n第二行 \"quoted\" C:\\tmp\t尾";
+    longText.timeSec = 6;
+    const std::string longDsl =
+        BuildUnifiedStreamDsl({}, {longText}, StreamFilter::All);
+    if (longDsl.find(std::string(600, 'x')) == std::string::npos)
+        return Fail(report, "剪贴板长文本被截断");
+    if (longDsl.find("\\n第二行 \\\"quoted\\\" C:\\\\tmp\\t尾") == std::string::npos)
+        return Fail(report, "剪贴板换行/引号/反斜杠转义不对");
     return true;
 }
 

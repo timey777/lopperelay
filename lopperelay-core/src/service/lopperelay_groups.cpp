@@ -135,7 +135,7 @@ bool LoppeRelayGroups::InitDefault(const std::string& deviceName, const std::str
         ident.Clear();
 
         std::string err;
-        if (!StartGroup(tag, "共享", key.data(), baseInbox, demo, true, &err)) {
+        if (!StartGroup(tag, "共享", key.data(), baseInbox, demo, true, false, &err)) {
             crypto::Wipe(key.data(), key.size());
             if (error) *error = err;
             return false;
@@ -150,10 +150,11 @@ bool LoppeRelayGroups::InitDefault(const std::string& deviceName, const std::str
 }
 
 // 加组的共同路径：AddGroup（密码现派生）和配置恢复（密钥已存）都走这里。
-// shared 决定组语义：共享组 = 发文件需确认 + 剪贴板同步；普通组 = 全免确认。
+// shared 决定组语义：共享组 = 发文件需确认 + 剪贴板同步默认关；
+// 普通组（自建组） = 全免确认 + 剪贴板同步默认开。
 bool LoppeRelayGroups::StartGroup(const std::string& tag, const std::string& name,
                              const std::uint8_t* authKey, const std::string& baseInbox,
-                             bool demo, bool shared, std::string* error)
+                             bool demo, bool shared, bool clipboard, std::string* error)
 {
     auto entry = std::make_unique<Entry>();
     entry->info.id = tag;
@@ -161,7 +162,7 @@ bool LoppeRelayGroups::StartGroup(const std::string& tag, const std::string& nam
     entry->info.fingerprint = tag.substr(0, 4);
     entry->info.shared = shared;
     entry->info.requireConfirm = shared;
-    entry->info.clipboardEnabled = shared;
+    entry->info.clipboardEnabled = clipboard;
     entry->info.deviceName = deviceName_;
     entry->info.inboxDir = JoinDir(baseInbox, SafeDirName(name, tag));
 
@@ -174,7 +175,7 @@ bool LoppeRelayGroups::StartGroup(const std::string& tag, const std::string& nam
     svc.SetDeviceUid(deviceUid_);
     svc.SetGroupIdentity(tag, name);
     svc.SetRequireConfirm(shared);
-    svc.SetClipboardEnabled(shared);
+    svc.SetClipboardEnabled(clipboard);
     svc.SetUiPost(uiPost_);
 
     std::array<std::uint8_t, 32> key{};
@@ -235,7 +236,8 @@ bool LoppeRelayGroups::AddGroup(const std::string& name, const std::string& pass
     }
 
     const std::string lowerName = name.empty() ? (shared ? "共享" : tag.substr(0, 4)) : name;
-    if (!StartGroup(tag, lowerName, key.data(), baseInbox, false, shared, error)) {
+    // 共享组默认不同步剪贴板；自建组默认同步（界面上可改，改完落盘）
+    if (!StartGroup(tag, lowerName, key.data(), baseInbox, false, shared, !shared, error)) {
         crypto::Wipe(key.data(), key.size());
         return false;
     }
@@ -274,6 +276,7 @@ void LoppeRelayGroups::SaveConfig()
                                        g->service->identity().authKey().size())
             << '\n';
         if (g->info.shared) out << "shared=1\n";
+        out << "clipboard=" << (g->info.clipboardEnabled ? 1 : 0) << '\n';
     }
     std::ofstream f(util::PathFromUtf8(configPath_), std::ios::binary | std::ios::trunc);
     if (!f) {
@@ -291,9 +294,13 @@ void LoppeRelayGroups::LoadGroups(bool demo)
 
     std::string tag, nameHex, keyHex;
     bool shared = false;
+    // clipboard= 行：老配置没有，缺省按新规则（共享组关、自建组开）
+    bool clipOn = false;
+    bool hasClip = false;
     bool ver2 = false;
     int restored = 0;
     std::string line;
+    bool needRewrite = false;   // 老配置缺 clipboard= 行 → 加载完补写一次
     auto flush = [&]() {
         if (tag.empty() || nameHex.empty() || keyHex.empty()) return;
         std::array<std::uint8_t, 32> key{};
@@ -307,13 +314,16 @@ void LoppeRelayGroups::LoadGroups(bool demo)
         if (std::any_of(groups_.begin(), groups_.end(),
                         [&](const auto& g) { return g->info.id == tag; })) return;
         std::string err;
-        if (StartGroup(tag, name, key.data(), baseInbox_, demo, shared, &err)) {
+        const bool wantClip = hasClip ? clipOn : !shared;
+        if (!hasClip) needRewrite = true;
+        if (StartGroup(tag, name, key.data(), baseInbox_, demo, shared, wantClip, &err)) {
             ++restored;
         } else {
             std::cerr << "[groups] 恢复组失败(" << name << "): " << err << "\n";
         }
         crypto::Wipe(key.data(), key.size());
-        tag.clear(); nameHex.clear(); keyHex.clear(); shared = false;
+        tag.clear(); nameHex.clear(); keyHex.clear();
+        shared = false; clipOn = false; hasClip = false;
     };
     while (std::getline(f, line)) {
         if (line == "ver=2")                { ver2 = true; }
@@ -321,6 +331,10 @@ void LoppeRelayGroups::LoadGroups(bool demo)
         else if (line.rfind("name=", 0) == 0) nameHex = line.substr(5);
         else if (line.rfind("key=", 0) == 0)  keyHex = line.substr(4);
         else if (line.rfind("shared=", 0) == 0) shared = (line.substr(7) == "1");
+        else if (line.rfind("clipboard=", 0) == 0) {
+            clipOn = (line.substr(10) == "1");
+            hasClip = true;
+        }
     }
     flush();
 
@@ -334,13 +348,15 @@ void LoppeRelayGroups::LoadGroups(bool demo)
             std::array<std::uint8_t, 32> key2 = ident.authKey();
             ident.Clear();
             std::string err;
-            if (StartGroup(tag2, "共享", key2.data(), baseInbox_, demo, true, &err)) {
+            if (StartGroup(tag2, "共享", key2.data(), baseInbox_, demo, true, false, &err)) {
                 ++restored;
             }
             crypto::Wipe(key2.data(), key2.size());
         }
         SaveConfig();
     }
+    // 老配置没写 clipboard=：按新默认补一次，之后就以文件里的为准
+    if (needRewrite) SaveConfig();
     if (restored > 0) NotifyGroupList();
 }
 
@@ -506,6 +522,23 @@ transport::ClipboardSync* LoppeRelayGroups::clipboard() const
 {
     LoppeRelayService* svc = defaultService();
     return svc ? svc->clipboard() : nullptr;
+}
+
+bool LoppeRelayGroups::SetDefaultClipboardEnabled(bool enabled)
+{
+    LoppeRelayService* def = defaultService();
+    if (def == nullptr) return false;
+
+    for (auto& g : groups_) {
+        if (g->service.get() != def) continue;
+        g->info.clipboardEnabled = enabled;
+        def->SetClipboardEnabled(enabled);   // 供下次重新 Start 时用
+        if (auto* clip = def->clipboard()) clip->SetEnabled(enabled);  // 运行期立刻生效
+        SaveConfig();                        // 落盘：groups.cfg 的 clipboard= 行
+        NotifyGroupList();
+        return true;
+    }
+    return false;
 }
 
 void LoppeRelayGroups::SetOnGroupListChanged(GroupListChanged handler)

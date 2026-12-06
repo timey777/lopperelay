@@ -10,6 +10,7 @@
 #include <memory>
 #include <string>
 #include <atomic>
+#include <cstddef>
 #include "loppe_export.h"
 #include "engine/core/coordinate_types.h"
 #include "engine/view_slot_manager.h"
@@ -144,6 +145,10 @@ protected:
 
     // 暴露窗口句柄，便于叠加层初始化（例如 ImGui 需要 GLFWwindow*）。
     GLFWwindow* getWindowHandle() const;
+
+    // 设置窗口图标：传 PNG 字节（一般来自 loppe-cli `embed` 生成的内嵌资源），在 build() 里调用。
+    // 失败（不是 PNG / 窗口还没建）返回 false，窗口保持原图标。
+    bool setWindowIcon(const void* pngData, std::size_t size);
 
     // 子类覆写以拦截/扩展窗口与输入事件；事件坐标为逻辑坐标(DIP)。默认空实现。
     virtual void onMouseButton(const loppe::MouseButtonEvent& e);

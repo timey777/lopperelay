@@ -12,7 +12,6 @@ namespace lopperelay {
 namespace {
 
 constexpr int kProgressSegments = 10;
-constexpr std::size_t kMaxClipChars = 220;   // 一条剪贴板在列表里最多显示这么多字节
 constexpr std::size_t kMaxNameChars = 80;
 constexpr std::size_t kMaxPathChars = 26;
 
@@ -36,6 +35,31 @@ std::string OneLine(const std::string& text, std::size_t maxBytes)
 {
     std::string out = util::SanitizeField(text, maxBytes);
     util::TrimTrailingPartialUtf8(&out);
+    return out;
+}
+
+// 剪贴板正文要全量显示，不能像文件名那样截断。这里只做 DSL 字符串转义：
+// 换行/制表按引擎支持的 \n / \t 写回，引号和反斜杠转义，其余可见字符原样保留。
+std::string EscapeClipText(const std::string& text)
+{
+    std::string out;
+    out.reserve(text.size() + 16);
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        const char c = text[i];
+        const unsigned char u = static_cast<unsigned char>(c);
+        switch (c) {
+        case '"':  out += "\\\""; break;
+        case '\\': out += "\\\\"; break;
+        case '\r':
+            if (i + 1 < text.size() && text[i + 1] == '\n') ++i;  // CRLF 当一个换行
+            out += "\\n"; break;
+        case '\n': out += "\\n"; break;
+        case '\t': out += "\\t"; break;
+        default:
+            if (u < 0x20 || u == 0x7f) break;  // 不可见控制字符丢掉，可见字符全留
+            out.push_back(c);
+        }
+    }
     return out;
 }
 
@@ -239,9 +263,10 @@ std::string BuildUnifiedStreamDsl(const std::vector<transport::TransferJob>& job
             rows += " panel(id=\"clip-del-" + rowId + "\", class=\"clip-act clip-act-del\")";
             rows += " { text(class=\"clip-act-del-t\", value=\"×\") }";
             rows += " },";
-            rows += " text(class=\"ctext\", value=\"";
-            rows += EscapeDsl(OneLine(entry.text, kMaxClipChars));
-            rows += "\") } }";
+            // 正文全量显示：外框限高并自己滚，文字本身不限长、不截断
+            rows += " panel(class=\"clipbox\") { text(class=\"ctext\", value=\"";
+            rows += EscapeClipText(entry.text);
+            rows += "\") } } }";
         }
     }
     return rows;
