@@ -60,6 +60,13 @@ private:
     void SetTextById(const char* id, const std::string& value);
     void SetClassById(const char* id, const char* cls, bool on);
 
+    // 设备卡多选：点卡片切换；分享进来的文件发给选中的这几台
+    struct SelectedTarget { std::string groupId; std::string peerId; };
+    void ToggleDeviceSelected(const std::string& groupId, const std::string& peerId);
+    bool IsDeviceSelected(const std::string& groupId, const std::string& peerId) const;
+    // 有选中 → 发选中的每台；没选中但只有一台在线 → 直接发；否则弹"选择接收方"
+    void DistributeFiles(const std::vector<std::string>& paths);
+
     lopperelay::LoppeRelayGroups groups_;
     loppe::ElementView rowsView_;
     loppe::ElementView streamView_;
@@ -74,6 +81,7 @@ private:
     bool      longPressFired_ = false;   // 长按已进管理：紧跟的 Click 不算"打开"
     bool      manageMode_ = false;       // 管理态：行尾露出"删"
     bool      syncOn_ = true;            // 传输历史头上的剪贴板同步开关（初值取组配置）
+    std::vector<SelectedTarget> selectedTargets_;   // 设备卡多选
     std::string lastRowsDsl_;            // 同上：设备列表没变就不重挂
     std::string lastStreamDsl_;          // 同上：历史流没变就不重挂
     std::string lastFilesDsl_;           // 上一次的列表签名：没变就不重挂

@@ -193,6 +193,17 @@ public:
         if (auto scene = scene_.lock()) scene->onFileDropped(path, x, y);
     }
 
+    // Ctrl+V：剪贴板里是文件就按"和拖入一样"的规则发出去。
+    // 只在按下那一下处理（action == GLFW_PRESS）；输入框里粘贴文字不受影响——
+    // 剪贴板不是文件列表时场景里什么都不做。
+    void onKey(const loppe::KeyEvent& e) override
+    {
+        Application::onKey(e);
+        if (e.action == GLFW_PRESS && (e.mods & GLFW_MOD_CONTROL) && e.key == GLFW_KEY_V) {
+            if (auto scene = scene_.lock()) scene->PasteFilesFromClipboard();
+        }
+    }
+
     // ── IWindowHost：标题栏按钮 ──
     void MinimizeWindow() override
     {
