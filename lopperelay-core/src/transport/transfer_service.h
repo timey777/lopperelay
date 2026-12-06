@@ -118,8 +118,10 @@ private:
         std::shared_ptr<std::atomic<bool>> cancel;  // 写线程每 64 KiB 看一次
     };
 
+    // name 非空时用它当显示名 / 对端落盘名（传文件夹时是 "文件夹/子路径"）
     std::string EnqueueLocked(const std::string& path, const std::string& peerId,
-                              const std::string& peerName);
+                              const std::string& peerName,
+                              const std::string& name = std::string());
 
     // 以下都在持有 mu_ 的上下文之外调用（监听者可能反过来读服务）
     void Notify(bool immediate);

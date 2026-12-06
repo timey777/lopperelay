@@ -49,6 +49,38 @@ std::string SafeFileName(const std::string& name)
     return out;
 }
 
+std::string SafeRelativePath(const std::string& name)
+{
+    // 传文件夹时对端会带 "文件夹/子目录/文件"：只保结构，不保权柄。
+    // 每段单独清洗，`..` / 空段 / 盘符全部丢掉，所以拼出来的一定是收件目录内的相对路径。
+    constexpr std::size_t kMaxSegments = 16;
+    constexpr std::size_t kMaxTotalBytes = 240;
+
+    std::string out;
+    std::size_t i = 0;
+    std::size_t segments = 0;
+    while (i < name.size() && segments < kMaxSegments) {
+        const std::size_t end = name.find_first_of("/\\", i);
+        const std::string part =
+            name.substr(i, end == std::string::npos ? std::string::npos : end - i);
+        i = (end == std::string::npos) ? name.size() : end + 1;
+        if (part.empty() || part == "." || part == "..") continue;
+
+        const std::string safe = SafeFileName(part);
+        if (safe.empty()) continue;
+        if (!out.empty()) out.push_back('/');
+        out += safe;
+        ++segments;
+        if (out.size() > kMaxTotalBytes) break;
+    }
+    if (out.size() > kMaxTotalBytes) {
+        out.resize(kMaxTotalBytes);
+        util::TrimTrailingPartialUtf8(&out);
+    }
+    if (out.empty()) out = "未命名文件";
+    return out;
+}
+
 FileReceiver::FileReceiver(std::string inboxDir)
     : inboxDir_(std::move(inboxDir))
 {
@@ -84,11 +116,12 @@ std::string FileReceiver::UniqueTarget(const std::string& name) const
     std::error_code ec;
     if (!fs::exists(candidate, ec)) return util::PathToUtf8(candidate);
 
-    // report.pdf → report (1).pdf → report (2).pdf …
+    // 重名只在原名旁边加序号，父目录保留（传文件夹时是 "文件夹/子目录/文件"）
+    const fs::path parent = candidate.parent_path();
     const std::string stem = util::PathToUtf8(candidate.stem());
     const std::string ext = util::PathToUtf8(candidate.extension());
     for (int i = 1; i < 10000; ++i) {
-        const fs::path next = dir / util::PathFromUtf8(
+        const fs::path next = parent / util::PathFromUtf8(
             stem + " (" + std::to_string(i) + ")" + ext);
         if (!fs::exists(next, ec)) return util::PathToUtf8(next);
     }
@@ -110,10 +143,17 @@ bool FileReceiver::Begin(const FileOffer& offer, std::string* reason)
     fs::create_directories(util::PathFromUtf8(inboxDir_), ec);
 
     auto incoming = std::make_shared<Incoming>();
-    incoming->name = SafeFileName(offer.name);
+    incoming->name = SafeRelativePath(offer.name);
     incoming->size = offer.size;
     incoming->sizeKnown = true;
     incoming->finalPath = UniqueTarget(incoming->name);
+
+    // 传文件夹时名字里带子目录：落盘前先建出来，不然 ofstream 打不开
+    {
+        std::error_code dirEc;
+        const fs::path parent = util::PathFromUtf8(incoming->finalPath).parent_path();
+        if (!parent.empty()) fs::create_directories(parent, dirEc);
+    }
     // 临时文件用点开头 + .part 后缀：即使进程崩了，用户也不会误以为是成品
     incoming->tempPath = util::PathToUtf8(
         util::PathFromUtf8(inboxDir_) / ("." + offer.id + ".part"));

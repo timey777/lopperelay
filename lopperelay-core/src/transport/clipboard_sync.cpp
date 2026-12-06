@@ -7,6 +7,34 @@
 namespace lopperelay {
 namespace transport {
 
+namespace {
+
+// 文件管理器复制文件时会顺带给一份"文本视图"：
+//   Nautilus：x-special/nautilus-clipboard\ncopy\nfile:///...
+//   老 GNOME：x-special/gnome-copied-files\ncopy\nfile:///...
+//   有的只给纯 file:// 列表
+// 这些都不是用户在"复制文字"，识别出来直接跳过（文件本身由 ReadFiles 那条路处理）。
+bool IsFileClipboardText(const std::string& text)
+{
+    if (text.rfind("x-special/nautilus-clipboard", 0) == 0) return true;
+    if (text.rfind("x-special/gnome-copied-files", 0) == 0) return true;
+
+    bool any = false;
+    std::size_t i = 0;
+    while (i < text.size()) {
+        const std::size_t end = text.find('\n', i);
+        std::string line = text.substr(i, end == std::string::npos ? std::string::npos : end - i);
+        i = (end == std::string::npos) ? text.size() : end + 1;
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.empty()) continue;
+        if (line.rfind("file://", 0) != 0) return false;
+        any = true;
+    }
+    return any;
+}
+
+}  // namespace
+
 ClipKind ClassifyText(const std::string& text)
 {
     if (text.compare(0, 8, "https://") == 0) return ClipKind::Link;
@@ -146,6 +174,10 @@ void ClipboardSync::PollLocal()
     std::string text;
     const bool readOk = clipboard_->ReadText(&text);
     if (!readOk || text.empty()) return;
+
+    // 文件管理器复制文件时，会同时给一份"文本视图"（Nautilus 的私有格式，或纯 URI 列表）。
+    // 那不是用户复制的文字，不进历史、也不同步给对端（文件要走 Ctrl+V / 拖放的 ReadFiles）。
+    if (IsFileClipboardText(text)) return;
 
     bool skip = false;
     {

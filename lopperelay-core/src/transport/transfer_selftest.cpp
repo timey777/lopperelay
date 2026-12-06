@@ -119,6 +119,57 @@ bool TestSafeFileName(std::string* report)
     return true;
 }
 
+std::string MakeTempDir(const char* tag);
+bool WritePatternFile(const std::string& path, std::size_t bytes);
+
+bool TestSafeRelativePath(std::string* report)
+{    // 传文件夹：结构要留住，越界/盘符要削掉
+    if (SafeRelativePath("folder/sub/file.txt") != "folder/sub/file.txt") {
+        return Fail(report, "目录结构没保留");
+    }
+    const std::string escape = SafeRelativePath("../../etc/passwd");
+    if (!escape.empty() && escape[0] == '/') return Fail(report, "绝对路径没削：" + escape);
+    if (escape.find("..") != std::string::npos) return Fail(report, "上跳段没削：" + escape);
+    if (escape.find('\\') != std::string::npos || escape.find(':') != std::string::npos) {
+        return Fail(report, "非法字符没处理：" + escape);
+    }
+    if (SafeRelativePath("C:\\Windows\\x.txt").find(':') != std::string::npos) {
+        return Fail(report, "盘符没削");
+    }
+    if (SafeRelativePath("").empty()) return Fail(report, "空路径没兜底");
+    return true;
+}
+
+bool TestDirectoryEnqueue(std::string* report)
+{
+    const std::string dir = MakeTempDir("dir-enqueue");
+    const fs::path root = util::PathFromUtf8(dir);
+    std::error_code ec;
+    fs::create_directories(root / "sub", ec);
+    if (!WritePatternFile(util::PathToUtf8(root / "top.txt"), 16) ||
+        !WritePatternFile(util::PathToUtf8(root / "sub" / "inner.txt"), 16)) {
+        return Fail(report, "写测试文件失败");
+    }
+
+    TransferService service;
+    const std::string id = service.Enqueue(dir, "peer-dir", "设备");
+    if (id.empty()) return Fail(report, "目录入队返回空 id");
+
+    const auto jobs = service.jobs();
+    if (jobs.size() != 2) {
+        return Fail(report, "目录里的文件数不对：" + std::to_string(jobs.size()));
+    }
+    const std::string folder = util::PathToUtf8(root.filename());
+    bool hasTop = false, hasInner = false;
+    for (const auto& job : jobs) {
+        if (job.fileName == folder + "/top.txt") hasTop = true;
+        if (job.fileName == folder + "/sub/inner.txt") hasInner = true;
+    }
+    if (!hasTop || !hasInner) return Fail(report, "相对路径没带上目录名");
+    fs::remove_all(root, ec);
+    return true;
+}
+
 std::string MakeTempDir(const char* tag)
 {
     const fs::path base = fs::temp_directory_path() / "lopperelay-selftest";
@@ -359,6 +410,8 @@ bool RunTransferSelfTest(std::string* report)
 {
     if (!TestWire(report)) return false;
     if (!TestSafeFileName(report)) return false;
+    if (!TestSafeRelativePath(report)) return false;
+    if (!TestDirectoryEnqueue(report)) return false;
     if (!TestDigestMismatch(report)) return false;
     if (!TestDiscontinuousOffset(report)) return false;
     if (!TestClipKind(report)) return false;
