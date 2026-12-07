@@ -165,8 +165,22 @@ build/Debug/LoppeRelay.exe --check       # 开窗→装场景→立刻退出，�
   （走"任意网卡"兜底，所以桌面能看见手机），但既不加组（收不到别人的组播名片）也不扫网段
   （从不发单播询问），**手机永远看不见别人**。修法：安卓分支运行时 `dlsym` 取 `getifaddrs`
   （bionic API 24+，走 netlink，应用域放行；minSdk 21 不能直接链接），取不到才退回老路；
-  两条路全空时打 `LoppeDisco` 的 logcat 警告。排查这类问题先对比两端的
-  `LOPPERELAY_DISCO_LOG` 统计行：桌面"收 x/0"里询问恒为 0，就是对方没在扫。
+  两条路全空时打 `LoppeDisco` 的 logcat 警告。
+  再加一层兜底：`LanPeerSource::FallbackInterfaces()` 用 UDP `connect(223.5.5.5:53)` +
+  `getsockname` 拿默认路由的出口地址，按 /24 当一块网卡（名字 `(default)`）。猜 /24 是家用网段的
+  常态，猜错也只是扫错网段，比"完全不扫"好。**这块兜底网卡必须和枚举结果一样参与快照比对**，
+  否则每 5 秒都会判定"网卡变了"→ 重开 socket + Rescan，变成周期性抖动。
+- **"一个看得见另一个、另一个看不见它"先查回名片这条**：`Run` 里收到 `RLY1` 会单播回 `RLYR`
+  名片，条件曾经写成 `!wasOnline`，而 `Peer::online` 默认是 `true` — 新设备一插进 map 就被判成
+  "本来就在线"，于是**第一次永远不回包**。安卓侧组播下行常被 AP 的 IGMP snooping 丢掉，就只剩
+  这条单播能救，现象正好是"桌面立刻出现手机、手机死活等不到桌面"。现在条件只剩 `ReplyLimit`
+  （同源 5 秒一次）守着，`Peer::online` 默认改回 `false`。验证不用真机：
+  取 `--selftest` 打出来的 tag，用 python 从随机端口往本机 47811 发一包 `RLY1\t<tag>\t<id>\t1\t47899\tX`，
+  收到 `RLYR` 就说明这条路通（改之前是 0 回应）。
+- 安卓上发现层日志走 logcat（`Verbose()` 在 `__ANDROID__` 下恒开，输出 `adb logcat -s LoppeDisco`）：
+  没有环境变量可设，`fprintf(stderr)` 在 APK 里会被丢掉。输出只有"发现 / 置灰 / 遗忘"和每分钟
+  一条统计，量很小。
+- 排查这类问题先对比两端的统计行：桌面"收 x/0"里询问恒为 0，就是对方没在扫。
 - **收到的 `.apk` 要能安装**：清单里必须有 `android.permission.REQUEST_INSTALL_PACKAGES`，
   否则把 APK 交给安装器会被直接拒绝（MIUI 上提示"没有权限安装"，看着像文件的锅，其实是调用方缺声明）；
   `LoppePlatform.openFile` 还要把 `content://` 同时塞进 `ClipData`，安装器二次转发时才不丢读权限。

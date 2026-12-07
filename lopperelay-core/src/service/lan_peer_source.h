@@ -109,7 +109,11 @@ public:
         std::string ip;          // 最近一次广播的来源 IP（界面显示用）
         Platform    platform = Platform::Unknown;
         long long   lastSeenMs = 0;
-        bool        online = true;
+        // 默认**不在线**：这个结构在建档那一刻就插进 map（`peers[id]` 会默认构造），
+        // 那时还没收到过它任何一包。写成 true 会让"刚冒出来的新设备"看起来像
+        // "本来就绿着"，依赖"它原来是不是绿的"做判断的地方就全部反了
+        // （曾经因此不再单播回名片，见 Run 里收到组播点名的分支）。
+        bool        online = false;
     };
 
     struct Shared;

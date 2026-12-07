@@ -2,7 +2,12 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <vector>
+
+#if defined(__ANDROID__)
+#  include <android/log.h>
+#endif
 
 #include "net/interface_info.h"
 #include "net/lan_socket.h"
@@ -24,20 +29,34 @@ constexpr std::size_t kMagicLen       = sizeof(kMagicAnnounce) - 1;
 
 // 调试开关：设了 LOPPERELAY_DISCO_LOG=1 就把发现层的关键动作打到 stderr。
 // 默认关——core 不依赖引擎日志，也不该在正常运行时刷屏；排查"为什么看不见"时再开。
+//
+// 安卓上没有环境变量可设（用户也不会为了排查去 adb），而且 native 的 stderr
+// 在 APK 里一般直接被丢掉。所以安卓上默认开，改走 logcat：
+//   adb logcat -s LoppeDisco
+// 输出量很小（发现 / 置灰 / 遗忘各一行，外加每分钟一条统计）——这几行是
+// "为什么对方看不见我"的唯一现场证据，比什么都看不见强。
 bool Verbose()
 {
+#if defined(__ANDROID__)
+    return true;
+#else
     static const bool on = [] {
         const char* value = std::getenv("LOPPERELAY_DISCO_LOG");
         return value != nullptr && value[0] != '\0' && value[0] != '0';
     }();
     return on;
+#endif
 }
 
 void Log(const std::string& line)
 {
     if (!Verbose()) return;
+#if defined(__ANDROID__)
+    __android_log_print(ANDROID_LOG_INFO, "LoppeDisco", "%s", line.c_str());
+#else
     std::fprintf(stderr, "[disco] %s\n", line.c_str());
     std::fflush(stderr);
+#endif
 }
 
 // 只影响节奏，不改协议。没有这两个口子，"置灰 → 抹掉"这条链一次要等 5 分钟才能验完。
@@ -56,6 +75,51 @@ void ApplyTimingOverrides(LanConfig* config)
 std::string IpToString(const sockaddr_in& addr)
 {
     return FormatIpv4(addr.sin_addr.s_addr);
+}
+
+// 枚举不出网卡时的兜底：向一个公网地址"连"一下（UDP connect 不发包，只让内核
+// 按路由表选出口），getsockname 拿本机出口 IP，再按 /24 当作一块网卡。
+//
+// 为什么需要：安卓上 EnumerateInterfaces 可能整段返回空 —— SELinux 拦 ioctl、
+// 网络刚切过来时只有 IPv6 地址、某些 ROM 的 getifaddrs 不给 IPv4，都可能。
+// 空 = 不加组播组、也不扫任何网段，手机就永远只能"被发现"：桌面看得见它，
+// 它一直看不见桌面。猜 /24 是家用网段的常态；猜错也只是扫错网段，
+// 不会比"完全不扫"更差。
+std::vector<LocalInterface> FallbackInterfaces()
+{
+    std::vector<LocalInterface> out;
+    if (!net::NetInit()) return out;
+
+    const net::SocketHandle fd = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (fd == net::kInvalidSocket) return out;
+
+    sockaddr_in probe;
+    std::memset(&probe, 0, sizeof(probe));
+    probe.sin_family      = AF_INET;
+    probe.sin_port        = htons(53);
+    probe.sin_addr.s_addr = ::inet_addr("223.5.5.5");
+
+    if (::connect(fd, reinterpret_cast<const sockaddr*>(&probe), sizeof(probe)) == 0) {
+        sockaddr_in local;
+        std::memset(&local, 0, sizeof(local));
+#if defined(_WIN32)
+        int localLen = sizeof(local);
+#else
+        socklen_t localLen = sizeof(local);
+#endif
+        if (::getsockname(fd, reinterpret_cast<sockaddr*>(&local), &localLen) == 0 &&
+            local.sin_addr.s_addr != 0 &&
+            local.sin_addr.s_addr != htonl(INADDR_LOOPBACK)) {
+            LocalInterface item;
+            item.name      = "(default)";
+            item.addr      = local.sin_addr.s_addr;
+            item.mask      = htonl(0xffffff00u);
+            item.broadcast = item.addr | ~item.mask;
+            out.push_back(item);
+        }
+    }
+    net::CloseSocket(fd);
+    return out;
 }
 
 // 心跳抖动：±jitterPct%，避免多台设备同拍起跳（同拍会让"一起掉线"变成集体现象）
@@ -387,6 +451,7 @@ void LanPeerSource::Run(std::shared_ptr<Shared> sh)
     // 网卡快照对一次：变了就重开 socket、重扫网段。返回 true = 变了。
     auto RefreshInterfaces = [&]() -> bool {
         std::vector<LocalInterface> latest = net::EnumerateInterfaces();
+        if (latest.empty()) latest = FallbackInterfaces();   // 枚举为空：按出口地址推 /24
         if (latest == ifaces) return false;
         ifaces = std::move(latest);
         schedule.SetInterfaces(ifaces, config_.port);
@@ -528,7 +593,6 @@ void LanPeerSource::Run(std::shared_ptr<Shared> sh)
                         ++recvAnnounce;
 
                         link::IPeerLinkSink* sink = nullptr;
-                        bool wasOnline = false;
                         const std::string ip = IpToString(from);
                         {
                             std::lock_guard<std::mutex> lock(sh->mu);
@@ -536,7 +600,6 @@ void LanPeerSource::Run(std::shared_ptr<Shared> sh)
                             const bool changed = (peer.name != parsed.name) ||
                                                  (peer.platform != parsed.platform) ||
                                                  (peer.ip != ip) || !peer.online;
-                            wasOnline = peer.online;
                             peer.name = parsed.name;
                             peer.ip = ip;
                             peer.platform = parsed.platform;
@@ -553,13 +616,24 @@ void LanPeerSource::Run(std::shared_ptr<Shared> sh)
                             }
                         }
 
-                        // 这包是组播点名、而这台设备我原来是"没在线"的：
-                        // 单播回一张名片，让它立刻知道我在——不然它得等下一个心跳，
-                        // 而心跳是一分钟。单播回应（RLYR）不触发回声，不会打乒乓。
-                        if (parsed.kind == PacketKind::Announce && !wasOnline &&
+                        // 收到组播点名就单播回一张名片 —— 这是"对方看见我"的**唯一**
+                        // 快速通道：它自己那一侧的组播可能根本收不到（手机 WiFi 侧的
+                        // IGMP snooping 把下行组播丢了、或它压根没加组），那样它只能
+                        // 等我下一轮心跳（40 秒）或自己的网段扫描。回一张名片它立刻就有我。
+                        //
+                        // 不要加"只对新设备回"这类条件：那要判断"它原来是不是绿的"，
+                        // 而 map 里刚插进去的条目默认状态很容易判错（曾经因为默认
+                        // online=true，第一次收到新设备就判定"它本来在线"而不回包，
+                        // 现象是"桌面能看见手机、手机一直看不见桌面"）。
+                        // 防回包风暴交给 ReplyLimit：同一个来源 5 秒最多回一次。
+                        if (parsed.kind == PacketKind::Announce &&
                             replies.Allow(fromAddr, now, 5000)) {
                             const std::string reply = BuildSelf(PacketKind::Reply);
-                            if (sock.SendTo(reply, fromAddr, fromPort)) ++sentReply;
+                            if (sock.SendTo(reply, fromAddr, fromPort)) {
+                                ++sentReply;
+                                Log("回应点名 → " + IpToString(from) + ":" +
+                                    std::to_string(fromPort));
+                            }
                         }
 
                         // 建档/续命：以后组播要是哑了，点名也能把它叫出来
