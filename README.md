@@ -172,7 +172,7 @@ RLY1\t<tag>\t<id>\t<platform>\t<tcpPort>\t<name>
 
 ## 局域网发现（`LanPeerSource`）
 
-一台机器一个 UDP 多播端点（默认 `239.255.42.99:47811`），周期 1s 播一次自己的名片：
+一台机器一个 UDP 多播端点（默认 `239.255.42.99:47811`），周期 40 秒（±20% 抖动）播一次自己的名片：
 
 ```
 RLY1\t<tag>\t<id>\t<platform>\t<tcpPort>\t<name>
@@ -181,7 +181,9 @@ RLY1\t<tag>\t<id>\t<platform>\t<tcpPort>\t<name>
 - **tag** 由密码派生（`PBKDF2(pwd, "lopperelay-tag-v1")` 取 10 字符），只用来找同类，
   不含密码信息；`id` 是 `tag + 设备名` 的摘要，重启不变
 - 收到包先比 tag：**不一样就直接丢掉**（不记录、不回包、不显示）——「密码不同互相看不见」就这一行
-- 4 秒没再听到就判离线：卡片变灰，设备留在列表里（离线排队是设计的一部分，不是消失）
+- 120 秒没再听到就判离线：卡片变灰，设备留在列表里（离线排队是设计的一部分，不是消失）
+- 组播不通的地方（跨网段 / AP 隔离 / 虚拟机 NAT）靠单播点名：已知地址每 10 秒点一次，
+  网段整扫 10 秒一轮（253 个地址分 64 个一拍发，削峰）。**所以最坏情况 10 秒左右就能发现**
 - 收包在后台线程，**不碰 registry**：有变化就 `UiDispatcher::post` 回 UI 线程再改列表
   （引擎的约定：控件不是线程安全的）
 - **Android 必须持有 `WifiManager.MulticastLock`**（`MainActivity`）：Manifest 里申请权限不够，
@@ -189,19 +191,21 @@ RLY1\t<tag>\t<id>\t<platform>\t<tcpPort>\t<name>
   （模拟器 NAT / 蜂窝网络 / AP 隔离都不行）
 
 一台机器上就能验：开两个进程，同密码互相可见并互相认证，不同密码互相不可见、也不握手。
+**同机自测必须给不同的 `--port`**：窗口进程是单实例的（同一发现端口只允许一个，否则两个实例
+抢同一份 `device.cfg` 和同一个 UDP/TCP 端口，对端会看到两台同身份设备反复抢占）。
 
 ```
-build/Debug/LoppeRelay.exe --name=笔记本
-build/Debug/LoppeRelay.exe --name=我的手机      # 两边日志都会出现 "[link] 已认证 …"
-build/Debug/LoppeRelay.exe --name=陌生人 --password=another-password-xyz   # 看不见前两个
+build/Debug/LoppeRelay.exe --name=笔记本 --port=47811
+build/Debug/LoppeRelay.exe --name=我的手机 --port=47812   # 两边日志都会出现 "[link] 已认证 …"
+build/Debug/LoppeRelay.exe --name=陌生人 --port=47813 --password=another-password-xyz   # 看不见前两个
 build/Debug/LoppeRelay.exe --demo               # 不碰网络，回到三台假设备
 ```
 
 传一个文件（第一台认证完成后自动发出，脚本/自检用）：
 
 ```
-build/Debug/LoppeRelay.exe --name=甲 --inbox=D:/收件箱A
-build/Debug/LoppeRelay.exe --name=乙 --inbox=D:/收件箱B --send=D:/big.bin
+build/Debug/LoppeRelay.exe --name=甲 --port=47811 --inbox=D:/收件箱A
+build/Debug/LoppeRelay.exe --name=乙 --port=47812 --inbox=D:/收件箱B --send=D:/big.bin
 ```
 
 其它参数：`--port=47811`、`--group=239.255.42.99`、`--inbox=<目录>`、`--send=<文件>`（可重复）。

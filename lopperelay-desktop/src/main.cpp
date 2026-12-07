@@ -9,6 +9,7 @@
 
 #include "app_delegate.h"
 #include "engine_clipboard.h"   // 剪贴板接到引擎（三端统一，文本 + 文件）
+#include "single_instance.h"
 #include "lopperelay_core.h"
 
 #if defined(_WIN32)
@@ -185,6 +186,18 @@ int main(int argc, char* argv[])
     // 解析器依赖 run() 里的引擎初始化，所以这里不能像 --selftest 那样完全无头。
     const bool checkOnly = (first == "--check");
 
+    const loppe::LaunchOptions options = ParseOptions(args);
+
+    // 单实例：同一发现端口只允许开一个窗口进程。两个实例会抢同一份 device.cfg/groups.cfg、
+    // 抢同一个 UDP/TCP 端口，还会向对端宣告同一个身份 —— 对端看到两台"同名不同端口"的设备
+    // 反复抢占，现象是设备卡片闪烁、传文件传到一半断掉。
+    // 名字里带端口：README 的"同机开两个进程互测"用不同 --port，仍然可以并存。
+    // 自检/基准/界面检查是开发工具，不拦（要能在程序开着的时候单独跑）。
+    if (!checkOnly && !app::AcquireSingleInstance(options.port)) {
+        std::fprintf(stderr, "[lopperelay] 已经有一个实例在运行（端口 %d）\n", options.port);
+        return 0;
+    }
+
     // 渲染后端：默认 OpenGL（显卡驱动）。build.lpj 的 define 里加上 LOPPE_RENDER_CPU
     // 就编成纯 CPU 渲染（不加载显卡驱动，内存小很多；详见 README「渲染后端」）。
     // 必须在 run() 之前设：建窗时就要知道用不用 GL。
@@ -193,6 +206,6 @@ int main(int argc, char* argv[])
 #endif
 
     // 窗口尺寸对齐设计稿（1120×720）；无边框，标题栏由 ui/main.lui 自绘
-    AppDelegate app("LoppeRelay", 1120, 720, checkOnly, ParseOptions(args));
+    AppDelegate app("LoppeRelay", 1120, 720, checkOnly, options);
     return app.run(argc, argv);
 }
