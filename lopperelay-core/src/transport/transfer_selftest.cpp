@@ -166,6 +166,8 @@ bool TestDirectoryEnqueue(std::string* report)
         if (job.fileName == folder + "/sub/inner.txt") hasInner = true;
     }
     if (!hasTop || !hasInner) return Fail(report, "相对路径没带上目录名");
+    // 发送那一侧直接用 job.fileName 当 FileOffer.name（见 TakeNext / SendFile），
+    // 所以上面两条断言成立就说明对端能拿到带目录的名字。
     fs::remove_all(root, ec);
     return true;
 }
@@ -284,6 +286,74 @@ bool TestEndToEnd(std::string* report)
             return Fail(report, "收件箱里遗留了临时文件：" + name);
         }
     }
+    return true;
+}
+
+// 传文件夹的端到端：发送端以「目录名/子路径」入队，接收端必须建出同样的目录树
+bool TestDirectoryEndToEnd(std::string* report)
+{
+    const std::string outDir = MakeTempDir("dirsnd");
+    const std::string inDir = MakeTempDir("dirrcv");
+
+    const fs::path pack = util::PathFromUtf8(outDir) / "pack";
+    std::error_code ec;
+    fs::create_directories(pack / "sub", ec);
+    if (!WritePatternFile(util::PathToUtf8(pack / "top.txt"), 1024) ||
+        !WritePatternFile(util::PathToUtf8(pack / "sub" / "inner.txt"), 2048)) {
+        return Fail(report, "造目录测试文件失败");
+    }
+
+    link::PeerCard cardA;
+    cardA.id = "id-a";
+    cardA.name = "笔记本";
+    cardA.tag = "TAG";
+    link::PeerCard cardB;
+    cardB.id = "id-b";
+    cardB.name = "我的手机";
+    cardB.tag = "TAG";
+
+    std::shared_ptr<link::SessionChannel> sessionB;
+    std::shared_ptr<link::IPeerSession> sessionA =
+        link::MakeMemorySessionPair(cardB, cardA, &sessionB);
+
+    TransferService sender;
+    TransferService::Config senderConfig;
+    senderConfig.inboxDir = outDir;
+    sender.Configure(senderConfig);
+
+    TransferService receiver;
+    TransferService::Config receiverConfig;
+    receiverConfig.inboxDir = inDir;
+    receiver.Configure(receiverConfig);
+
+    sender.AttachSessionForTest(sessionA);
+    receiver.AttachSessionForTest(sessionB);
+
+    if (sender.Enqueue(util::PathToUtf8(pack), "id-b", "我的手机").empty()) {
+        return Fail(report, "目录入队失败");
+    }
+
+    const long long deadline = TransferJob::nowMs() + 10000;
+    while (TransferJob::nowMs() < deadline) {
+        int done = 0;
+        for (const TransferJob& job : receiver.jobs()) {
+            if (job.state == TransferState::Done) ++done;
+        }
+        if (done >= 2) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+
+    // 接收端必须按原名建出 pack/ 与 pack/sub/
+    const fs::path gotTop = util::PathFromUtf8(inDir) / "pack" / "top.txt";
+    const fs::path gotInner = util::PathFromUtf8(inDir) / "pack" / "sub" / "inner.txt";
+    if (!fs::exists(gotTop, ec) || !fs::exists(gotInner, ec)) {
+        return Fail(report, "接收端没按目录结构创建文件夹");
+    }
+    if (fs::file_size(gotTop, ec) != 1024 || fs::file_size(gotInner, ec) != 2048) {
+        return Fail(report, "接收文件大小不对");
+    }
+    fs::remove_all(util::PathFromUtf8(outDir), ec);
+    fs::remove_all(util::PathFromUtf8(inDir), ec);
     return true;
 }
 
@@ -417,6 +487,7 @@ bool RunTransferSelfTest(std::string* report)
     if (!TestClipKind(report)) return false;
     if (!TestRowRouting(report)) return false;
     if (!TestEndToEnd(report)) return false;
+    if (!TestDirectoryEndToEnd(report)) return false;
     return true;
 }
 

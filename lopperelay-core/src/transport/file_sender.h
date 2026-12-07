@@ -41,9 +41,12 @@ using AckWaiter = std::function<AckResult(const std::string& jobId, int timeoutM
 // 返回 ok=false 时该文件不发送，reason 原样显示（如"对方拒绝了文件"）。
 using PermitWaiter = std::function<AckResult(const std::string& jobId, int timeoutMs)>;
 
+// name 非空时作为对端的落盘相对路径（"文件夹/子目录/文件"，传文件夹时用）；
+// 空 = 用 path 的文件名。
 SendResult SendFile(link::IPeerSession& session,
                     const std::string& jobId,
                     const std::string& path,
+                    const std::string& name,
                     const std::atomic<bool>& cancel,
                     const SendProgress& progress,
                     const AckWaiter& waitAck,

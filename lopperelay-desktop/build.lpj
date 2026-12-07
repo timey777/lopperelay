@@ -39,7 +39,7 @@ exe lopperelay_desktop {
     include = [ src, ${cur_dir}/../lopperelay-core/src, ${pkg}/include ]
     # 渲染后端：默认 OpenGL（显卡驱动）。要改成纯 CPU 渲染（不加载显卡驱动、内存小很多），
     # 把下面这行换成：define = [ LOPPE_STATIC, LOPPE_RENDER_CPU ]（main.cpp 会据此切换）
-    define  = [ LOPPE_STATIC ]
+    define  = [ LOPPE_STATIC,LOPPE_RENDER_CPU ]
 
     if os == linux {
         # Linux：系统库（X11 栈 + GL）必须显式列出，顺序在引擎包之后

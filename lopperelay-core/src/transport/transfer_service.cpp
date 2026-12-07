@@ -155,7 +155,7 @@ struct Worker {
             }
 
             SendResult result = SendFile(
-                *session, task.id, task.path, *task.cancel,
+                *session, task.id, task.path, task.name, *task.cancel,
                 [this, &task](std::uint64_t done, std::uint64_t total) {
                     owner->UpdateProgress(task.id, done, total);
                 },
@@ -609,6 +609,7 @@ bool TransferService::TakeNext(const std::string& peerId, Task* out)
 
         out->id = id;
         out->path = entry.job.path;
+        out->name = entry.job.fileName;
         out->cancel = entry.cancel;
         return true;
     }

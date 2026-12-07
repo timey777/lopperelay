@@ -26,6 +26,7 @@ SendResult Fail(SendResult result, const std::string& error)
 SendResult SendFile(link::IPeerSession& session,
                     const std::string& jobId,
                     const std::string& path,
+                    const std::string& name,
                     const std::atomic<bool>& cancel,
                     const SendProgress& progress,
                     const AckWaiter& waitAck,
@@ -46,7 +47,8 @@ SendResult SendFile(link::IPeerSession& session,
 
     FileOffer offer;
     offer.id = jobId;
-    offer.name = util::PathToUtf8(source.filename());
+    // 传文件夹时调用方会给 "文件夹/子目录/文件"：对端据此建出同样的目录树
+    offer.name = name.empty() ? util::PathToUtf8(source.filename()) : name;
     offer.size = total;
 
     std::string message;

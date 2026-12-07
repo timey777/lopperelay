@@ -16,3 +16,4 @@ project lopperelay
 
 addsub "lopperelay-desktop"
 addsub "lopperelay-android"
+addsub "lopperelay_installer"

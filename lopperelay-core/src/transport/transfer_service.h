@@ -130,6 +130,7 @@ private:
     struct Task {
         std::string                        id;
         std::string                        path;
+        std::string                        name;   // 对端落盘用的相对路径（传文件夹时带子目录）
         std::shared_ptr<std::atomic<bool>> cancel;
     };
     bool TakeNext(const std::string& peerId, Task* out);
