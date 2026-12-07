@@ -413,6 +413,116 @@ bool TestClipKind(std::string* report)
     return true;
 }
 
+// 手动发送（界面输入框）的两条硬约定：
+//   1. manual 标记要能过线上往返，且老版本发来的消息（没有这个字节）必须解成 false；
+//   2. 同步开关关着的接收端也要收下它、记进历史 —— 否则手机点"发送"对方一片安静。
+bool TestManualClip(std::string* report)
+{
+    ClipMessage in;
+    in.kind = ClipKind::Text;
+    in.text = "一段代码";
+    in.manual = true;
+
+    std::string encoded;
+    if (!EncodeClip(in, &encoded)) return Fail(report, "剪贴板消息编码失败");
+    ClipMessage out;
+    if (!DecodeClip(encoded, &out)) return Fail(report, "剪贴板消息解码失败");
+    if (out.text != in.text || out.kind != in.kind || !out.manual) {
+        return Fail(report, "manual 标记没能往返");
+    }
+
+    // 老格式：末尾没有 manual 字节，解出来必须是普通自动同步
+    const std::string legacy = encoded.substr(0, encoded.size() - 1);
+    ClipMessage old;
+    if (!DecodeClip(legacy, &old) || old.text != in.text) {
+        return Fail(report, "老格式剪贴板消息解不出来");
+    }
+    if (old.manual) return Fail(report, "老格式被当成了手动发送");
+
+    ClipboardSync sync(nullptr, std::unique_ptr<IClipboard>());
+    sync.SetEnabled(false);
+
+    ClipMessage autoClip;
+    autoClip.text = "自动同步的内容";
+    sync.ApplyRemote(autoClip, "pc");
+    if (!sync.history().entries().empty()) {
+        return Fail(report, "同步关着还收下了自动同步的剪贴板");
+    }
+
+    ClipMessage manual;
+    manual.text = "手动发的内容";
+    manual.manual = true;
+    sync.ApplyRemote(manual, "手机");
+    const auto items = sync.history().entries();
+    if (items.size() != 1 || items[0].text != "手动发的内容") {
+        return Fail(report, "同步关着时手动发送的文字没进历史");
+    }
+    return true;
+}
+
+// 手机 → 桌面整条链路：发送端 SendText，接收端同步开关**关着**（共享组默认就是关）
+// 也必须收到并记进历史。这是"输入框发文字"的全部价值，钉死在这里，
+// 否则改 `ApplyRemote` 的开关判断时没人会发现手机点"发送"对面一片安静。
+bool TestManualClipEndToEnd(std::string* report)
+{
+    const std::string outDir = MakeTempDir("clipsnd");
+    const std::string inDir = MakeTempDir("cliprcv");
+
+    link::PeerCard cardA;
+    cardA.id = "id-a";
+    cardA.name = "手机";
+    cardA.tag = "TAG";
+    link::PeerCard cardB;
+    cardB.id = "id-b";
+    cardB.name = "笔记本";
+    cardB.tag = "TAG";
+
+    std::shared_ptr<link::SessionChannel> sessionB;
+    std::shared_ptr<link::IPeerSession> sessionA =
+        link::MakeMemorySessionPair(cardB, cardA, &sessionB);
+
+    TransferService sender;
+    TransferService::Config senderConfig;
+    senderConfig.inboxDir = outDir;
+    sender.Configure(senderConfig);
+
+    TransferService receiver;
+    TransferService::Config receiverConfig;
+    receiverConfig.inboxDir = inDir;
+    receiver.Configure(receiverConfig);
+
+    sender.AttachSessionForTest(sessionA);
+    receiver.AttachSessionForTest(sessionB);
+
+    ClipboardSync receiverClip(&receiver, std::unique_ptr<IClipboard>());
+    receiverClip.SetEnabled(false);   // 共享组默认：不同步剪贴板
+    receiver.SetOnClip([&receiverClip](const ClipMessage& clip, const std::string& from) {
+        receiverClip.ApplyRemote(clip, from);
+    });
+
+    ClipboardSync senderClip(&sender, std::unique_ptr<IClipboard>());
+    if (senderClip.SendText("手机敲的一段话") != 1) {
+        return Fail(report, "手动文字没发给唯一一台在线设备");
+    }
+
+    const long long deadline = TransferJob::nowMs() + 5000;
+    while (TransferJob::nowMs() < deadline && receiverClip.history().entries().empty()) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    }
+    // 回调捕获了栈上的 receiverClip：断开再让它析构，别留悬空引用
+    receiver.SetOnClip(TransferService::ClipHandler());
+    const auto items = receiverClip.history().entries();
+
+    std::error_code ec;
+    fs::remove_all(util::PathFromUtf8(outDir), ec);
+    fs::remove_all(util::PathFromUtf8(inDir), ec);
+
+    if (items.size() != 1 || items[0].text != "手机敲的一段话") {
+        return Fail(report, "同步关着时对端没收到手动发送的文字");
+    }
+    return true;
+}
+
 // 统一动态流的归属与筛选：文件任务和剪贴板条目都要进流、类别筛选要筛对人。
 // 这条错了界面上会"记录该出现的没出现/不该出现的出现"，非常难自查，所以钉死在这里。
 bool TestRowRouting(std::string* report)
@@ -485,6 +595,8 @@ bool RunTransferSelfTest(std::string* report)
     if (!TestDigestMismatch(report)) return false;
     if (!TestDiscontinuousOffset(report)) return false;
     if (!TestClipKind(report)) return false;
+    if (!TestManualClip(report)) return false;
+    if (!TestManualClipEndToEnd(report)) return false;
     if (!TestRowRouting(report)) return false;
     if (!TestEndToEnd(report)) return false;
     if (!TestDirectoryEndToEnd(report)) return false;

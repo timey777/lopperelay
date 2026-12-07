@@ -56,6 +56,9 @@ private:
     void HideIncoming();
     void ShowSharePick(const std::string& path);
     void HideSharePick();
+    // 输入框里的文字广播给共享组的在线设备；发完清空输入并提示结果
+    void SendTypedText();
+    void ShowSendHint(const std::string& text);
     void BindActions();
     void SetTextById(const char* id, const std::string& value);
     void SetClassById(const char* id, const char* cls, bool on);
@@ -86,6 +89,7 @@ private:
     std::string lastStreamDsl_;          // 同上：历史流没变就不重挂
     std::string lastFilesDsl_;           // 上一次的列表签名：没变就不重挂
     long long lastScanMs_ = 0;           // 目录兜底重扫的时间点（onFrame 里节流）
+    long long sendHintMs_ = 0;           // 发送结果的提示显示到什么时候（0 = 没提示）
     loppe::ElementView settingsGroupsView_;
     loppe::ElementView pageSettingsView_;   // 设置页（独立 .lui）
     loppe::ElementView pageIncomingView_;   // 收件确认页（独立 .lui）

@@ -84,6 +84,10 @@ bool DecodeAbort(const std::string& message, std::string* id, std::string* reaso
 struct ClipMessage {
     ClipKind    kind = ClipKind::Text;
     std::string text;
+    // 界面输入框里手动发的一条（不是剪贴板自动同步）。
+    // 接收端据此决定「同步开关关着也收」：用户明确点了发送，不能因为开关被静默丢掉。
+    // 编码在正文之后追加一个字节，旧版本读到 text 就收尾、会忽略它。
+    bool        manual = false;
 };
 
 bool EncodeClip(const ClipMessage& clip, std::string* out);

@@ -224,6 +224,29 @@ bool ClipboardSync::PushNow()
     return transfers_ != nullptr && transfers_->BroadcastClip(message) > 0;
 }
 
+// 与 PushNow 的区别：不读系统剪贴板（安卓根本没有可用实现），文本由界面给。
+// 历史照样记一条"本机"，否则发出去的东西在传输历史里看不见，用户会以为没发。
+int ClipboardSync::SendText(const std::string& text)
+{
+    if (text.empty()) return 0;
+
+    ClipMessage message;
+    message.kind = ClassifyText(text);
+    message.text = text;
+    message.manual = true;   // 接收端据此在"同步关着"时也收下
+
+    ClipEntry entry;
+    entry.kind = message.kind;
+    entry.text = text;
+    entry.fromName = "本机";
+    entry.local = true;
+    entry.timeSec = static_cast<long long>(std::time(nullptr));
+    history_.Add(entry);
+
+    if (transfers_ == nullptr) return 0;
+    return transfers_->BroadcastClip(message);
+}
+
 bool ClipboardSync::CopyToClipboard(const std::string& text)
 {
     if (text.empty() || !available()) return false;
@@ -240,11 +263,15 @@ bool ClipboardSync::CopyToClipboard(const std::string& text)
 
 void ClipboardSync::ApplyRemote(const ClipMessage& clip, const std::string& fromName)
 {
-    if (!enabled_) return;        // 同步关着：对端发来也不往本机剪贴板上写
     if (clip.text.empty()) return;
+    // 同步开关只拦"自动同步"的剪贴板：手动发的（输入框）照收 ——
+    // 用户点了发送，静默丢掉只会让人以为功能坏了。
+    if (!enabled_ && !clip.manual) return;
 
-    // 先写系统剪贴板，再记"这次是我写的"
-    if (available() && clipboard_->WriteText(clip.text)) {
+    // 先写系统剪贴板，再记"这次是我写的"。
+    // 这里判的是"能不能写"，不是 available()（那个管"能不能读/要不要轮询"）：
+    // 安卓只有写的能力，available() 恒 false，但收到的文字照样该进系统剪贴板。
+    if (clipboard_ && clipboard_->WriteText(clip.text)) {
         std::lock_guard<std::mutex> lock(stateMu_);
         lastApplied_ = clip.text;
         suppressSeq_ = clipboard_->Sequence();

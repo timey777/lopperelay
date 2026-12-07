@@ -112,6 +112,19 @@
     .selbtn     { height: 28px; border-radius: 8px; margin-left: 6px;
                   padding-left: 10px; padding-right: 10px; }
     .selbtn-t   { font-size: 12px; color: #626970; }
+
+    /* ── 发送文字：安卓读不到系统剪贴板（Android 10 起后台禁读），
+       文字只能手动敲进来发。对端收到后照常写进它的剪贴板/传输历史。 */
+    .sendbar    { width: 100%; margin-top: 8px; }
+    .send-input { width: 100%; height: 38px; font-size: 12px; background-color: #ffffff;
+                  border-width: 1px; border-color: #d7dfe6; border-radius: 9px;
+                  padding-left: 10px; padding-right: 10px; }
+    .sendbtn    { width: 54px; height: 38px; border-radius: 9px;
+                  background-color: #287ab4; margin-left: 8px; }
+    .sendbtn:active { background-color: #1f6394; }
+    .sendbtn-t  { font-size: 13px; color: #ffffff; }
+    /* 发送结果：没在线设备 / 发出去几台。平时 .none 不占位 */
+    .send-hint  { font-size: 11px; color: #858d94; margin-top: 6px; }
     /* 管理模式下每行尾的"删"：和桌面端删除同一套红调，尺寸按触控放大 */
     .delbtn     { width: 34px; height: 28px; border-radius: 8px;
                   background-color: #fdecea; margin-left: 8px; }
@@ -146,6 +159,9 @@
     .rmain      { display: flex; flex-direction: column; flex-grow: 1; flex-shrink: 1; }
     .rname      { display: flex; flex-direction: row; align-items: center; }
     .selbtn     { display: flex; align-items: center; justify-content: center; }
+    .sendbar    { display: flex; flex-direction: row; align-items: center; flex-shrink: 0; }
+    .send-input { flex-grow: 1; flex-shrink: 1; }
+    .sendbtn    { display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
     .delbtn     { display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
 
     /* 竖排：卡片不参与横向弹性增长（桌面端那套 .device 是 flex-grow: 1） */
@@ -174,6 +190,16 @@ panel(id="root", class="app") {
             panel(class="fill")
         },
         panel(id="device-rows", class="rows") {},
+
+        /* 发送文字：手机读不到系统剪贴板，要发一段文字就在这儿敲。
+           广播给共享组里所有已认证设备，发出去的那条也会进下面的历史。 */
+        panel(class="sendbar") {
+            input(id="send-text", class="send-input",
+                  placeholder="输入文字，发到在线设备"),
+            panel(id="btn-send-text", class="sendbtn") {
+                text(class="sendbtn-t", value="发送") }
+        },
+        text(id="send-hint", class="send-hint none", value=""),
 
         /* 上栏：传输历史（BuildUnifiedStreamDsl）。收到的/发出去的按时间混排，自己滚 */
         panel(class="head streamhead") {

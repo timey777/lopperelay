@@ -61,6 +61,10 @@ bool MainScene::setup()
     groups_.SetUiPost([](std::function<void()> task) {
         loppe::UiDispatcher::instance().post(std::move(task));
     });
+
+    // 剪贴板实现要在创建服务（InitDefault → ClipboardSync）之前换掉：
+    // 安卓只能写、不能读，所以收到的文字能进系统剪贴板，自动同步靠输入框手动发。
+    InstallAndroidClipboard();
     groups_.SetOnDevicesChanged([this] {
         loppe::UiDispatcher::instance().post([this] { Refresh(); });
     });
@@ -206,6 +210,42 @@ void MainScene::BindActions()
         SetClassById("switch-clip", "switch-on", syncOn_);
         SetClassById("switch-clip", "switch-off", !syncOn_);
     });
+
+    // 发送输入框里的文字：安卓读不到系统剪贴板，这是手机端唯一的"主动发文字"入口
+    onClick("#btn-send-text", [this](loppe::UIEventSystem::UIEvent&) { SendTypedText(); });
+}
+
+// 输入框 → 共享组所有已认证设备。走 ClipboardSync::SendText：不读系统剪贴板、
+// 记一条"本机"历史，对端收到后按剪贴板文本处理（桌面会写进系统剪贴板，可直接粘贴）。
+void MainScene::SendTypedText()
+{
+    loppe::ControlManager* manager = getControlManager();
+    if (!manager) return;
+    auto control = manager->findControlById("send-text");
+    auto* input = dynamic_cast<loppe::Input*>(control.get());
+    if (!input) return;
+
+    const std::string text = input->getValue();
+    // 只有空白不发（手机上误触空格很常见），但正文原样保留：缩进/换行对代码片段有意义
+    if (text.find_first_not_of(" \t\r\n") == std::string::npos) return;
+
+    int sent = 0;
+    if (auto* clip = groups_.clipboard()) sent = clip->SendText(text);
+    if (sent <= 0) {
+        // 发不出去时别清空：用户敲了半天的东西不能就这么没了
+        ShowSendHint("没有在线设备，等对方上线后再发");
+        return;
+    }
+    input->setValue("");
+    ShowSendHint("已发送到 " + std::to_string(sent) + " 台设备");
+    RebuildStream();   // 刚发的那条要立刻出现在历史里（SendText 已经在 history 里记了一条）
+}
+
+void MainScene::ShowSendHint(const std::string& text)
+{
+    SetTextById("send-hint", text);
+    SetClassById("send-hint", "none", text.empty());
+    sendHintMs_ = text.empty() ? 0 : NowMs() + 4000;
 }
 
 void MainScene::Refresh()
@@ -453,6 +493,12 @@ void MainScene::StartLongPress(int index, int pointerId)
 void MainScene::onFrame()
 {
     const long long now = NowMs();
+
+    // 发送结果的提示到时自己消失（不占着地方）：只改显隐，不重挂任何块
+    if (sendHintMs_ != 0 && now >= sendHintMs_) {
+        sendHintMs_ = 0;
+        ShowSendHint(std::string());
+    }
 
     // 目录兜底重扫：落盘的东西不一定伴随传输回调（别的通道拷进 sandbox 也算），
     // 1.5 秒扫一次；DSL 没变时 RebuildFiles 自己会跳过，代价只有一次目录遍历。

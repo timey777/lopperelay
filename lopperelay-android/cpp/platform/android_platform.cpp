@@ -6,8 +6,11 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <string>
 #include <vector>
+
+#include "transport/clipboard.h"
 
 namespace app {
 namespace {
@@ -306,6 +309,38 @@ void OpenFolderWithSystem(const std::string& path)
     env->CallStaticVoidMethod(gPlatformClass, method, value);
     env->DeleteLocalRef(value);
     ReleaseJniEnv(didAttach);
+}
+
+// ── 只写不读的剪贴板实现 ──
+// 写入：setPrimaryClip 不需要任何权限，对方发来的文字可以直接进系统剪贴板去粘贴。
+// 读取：Android 10 起只有前台/输入法能读，后台线程读了也拿不到，而"自动同步"
+// 恰恰要在后台轮询，所以 Sequence 恒 0（ClipboardSync 看到 0 就不读、不起轮询），
+// Available() 也返回 false —— 意思明确："别指望我读"。
+// 手机上要发文字走界面输入框（ClipboardSync::SendText），不依赖这里。
+namespace {
+
+class AndroidClipboard : public lopperelay::transport::IClipboard {
+public:
+    bool Available() const override { return false; }
+    std::uint64_t Sequence() override { return 0; }
+    bool ReadText(std::string*) override { return false; }
+    bool ReadFiles(std::vector<std::string>*) override { return false; }
+
+    bool WriteText(const std::string& text) override
+    {
+        if (text.empty()) return false;
+        SetClipboardText(text);
+        return true;
+    }
+};
+
+}  // namespace
+
+void InstallAndroidClipboard()
+{
+    lopperelay::transport::SetClipboardFactory([] {
+        return std::unique_ptr<lopperelay::transport::IClipboard>(new AndroidClipboard());
+    });
 }
 
 }  // namespace app

@@ -75,6 +75,9 @@ public:
         return true;
     }
 
+    // 还剩多少字节：可选字段靠它判断"对面是不是新版本"
+    std::size_t Remaining() const { return data_.size() - pos_; }
+
     bool Rest(std::string* s) const
     {
         s->assign(data_, pos_, data_.size() - pos_);
@@ -294,6 +297,8 @@ bool EncodeClip(const ClipMessage& clip, std::string* out)
     std::string body;
     body.push_back(static_cast<char>(clip.kind));
     PutStr(&body, clip.text);
+    // manual 放在末尾：旧版本 DecodeClip 读完 text 就返回，尾部多一个字节不影响它
+    body.push_back(clip.manual ? 1 : 0);
 
     out->clear();
     out->push_back(static_cast<char>(MsgType::Clip));
@@ -308,7 +313,14 @@ bool DecodeClip(const std::string& message, ClipMessage* out)
     if (body.empty()) return false;
     out->kind = static_cast<ClipKind>(static_cast<unsigned char>(body[0]));
     Reader r(body.substr(1));
-    return r.Str(&out->text);
+    out->manual = false;
+    if (!r.Str(&out->text)) return false;
+    // 老版本发的消息没有这个字节：保持 manual=false（普通自动同步）
+    if (r.Remaining() >= 1) {
+        std::uint8_t flag = 0;
+        if (r.Bytes(&flag, 1)) out->manual = (flag != 0);
+    }
+    return true;
 }
 
 }  // namespace transport

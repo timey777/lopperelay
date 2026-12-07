@@ -150,6 +150,14 @@ build/Debug/LoppeRelay.exe --check       # 开窗→装场景→立刻退出，�
   长按后抬手会再产生一次 `Click`，用 `longPressFired_` 吃掉。
 - 行尾"删"生成时就带 `.none`（`display:none`，不占布局），宿主只 `addClass/removeClass("none")` 切显隐；
   点"删"要 `ev.stopPropagation = true`，否则会冒泡到行把文件一起打开。
+- **发文字靠输入框，不靠剪贴板**：安卓读不到系统剪贴板（Android 10 起后台禁读），所以
+  `#send-text` 输入框 + `#btn-send-text` 走 `ClipboardSync::SendText` —— 不读剪贴板，直接把
+  文本广播给共享组的已认证设备，并记一条"本机"历史（否则发出去的东西在传输历史里看不见）。
+  消息带 `ClipMessage.manual`（编码在正文**末尾**追加一字节，旧格式解出来是 false），接收端
+  `ApplyRemote` 对 manual 消息**不检查同步开关**——共享组默认关同步，不这样的话手机点"发送"
+  对面一片安静。写入侧是通的：`InstallAndroidClipboard()` 换掉 `NullClipboard`，收到的文字
+  经 `setPrimaryClip` 进手机剪贴板，可直接粘贴；`Available()` 仍返回 false（= 我们只写不读，
+  不起轮询）。
 - 列表/历史/设备三块都靠 `onFrame` 里 1.5 秒节流 + DSL 签名比对（`lastRowsDsl_` / `lastStreamDsl_` /
   `lastFilesDsl_`）：传输进度和外部落盘不会都伴随回调，没签名比对就会每 1.5 秒无脑重挂（行上的手指会被抽走）。
 - **安卓上枚举网卡不能走 ioctl**：`interface_info.cpp` 的 `/sys/class/net + ioctl(SIOCGIFADDR)` 老
