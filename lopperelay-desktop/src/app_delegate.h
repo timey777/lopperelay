@@ -8,7 +8,9 @@
 #include "loppe.h"
 
 #include "MainScene.h"
+#include "autostart.h"
 #include "borderless_window_chrome.h"
+#include "tray_icon.h"
 #include "embed_assets.h"   // loppe-cli 按 build.lpj 的 `embed` 生成（内嵌资源）
 
 #if defined(_WIN32)
@@ -75,6 +77,7 @@ public:
         : Application(std::move(title), static_cast<float>(winW), static_cast<float>(winH))
         , options_(std::move(options))
         , checkOnly_(checkOnly)
+        , pendingHide_(options_.startHidden)
     {
         // 资源根：默认 = exe 所在目录（ui/main.lui 按它找）
         ResourceManager::getInstance().setResourceRoot(FileSystem::getPath(""));
@@ -120,6 +123,13 @@ public:
         }
         ApplyBorderless();
 
+        if (!checkOnly_) {
+            tray_.attach(win_,
+                [this] { ShowWindow(); },
+                [this] { ExitApp(); });
+            tray_.show();
+        }
+
         // replaceScene 会调场景的 setup()（界面由场景自己装载，与 UI 内核同一套写法）
         auto scene = std::make_shared<loppe::AppMainScene>(runtime);
         if (scene) {
@@ -138,6 +148,10 @@ public:
     {
         return std::make_unique<LoppeRelayRenderLoop>(*this, [this] {
             if (auto scene = scene_.lock()) scene->TickFiles();
+            if (pendingHide_ && ++shownFrames_ >= 2 && win_) {
+                pendingHide_ = false;
+                glfwHideWindow(win_);
+            }
         });
     }
 
@@ -206,12 +220,34 @@ public:
 
     void CloseWindow() override
     {
+        // × = 隐藏窗口：进程继续收发；托盘图标本就常驻，退出走托盘菜单。
+        if (win_) glfwHideWindow(win_);
+    }
+
+    void ShowWindow() override
+    {
+        if (!win_) return;
+        glfwShowWindow(win_);
+        if (glfwGetWindowAttrib(win_, GLFW_ICONIFIED)) glfwRestoreWindow(win_);
+        glfwFocusWindow(win_);
+        loppe::requestWindowPaint();
+    }
+
+    void ExitApp() override
+    {
         // 退出时 LoppeRelayService::Stop() 要在主线程 join 剪贴板 / 发现 / accept / dial
         // 几个后台线程（最长约 400ms + 200ms + 200ms + 100ms），窗口会"卡一下"才消失。
         // 先把窗口隐藏掉：消失是瞬时的，清理在窗口看不见之后继续，用户感知不到等待。
+        tray_.hide();
         if (win_) glfwHideWindow(win_);
         requestClose();
     }
+
+    bool AutostartSupported() const override { return lopperelay::AutostartSupported(); }
+    bool AutostartEnabled() const override { return lopperelay::AutostartEnabled(); }
+    bool SetAutostart(bool enabled) override { return lopperelay::SetAutostart(enabled); }
+    bool AutostartHidden() const override { return lopperelay::AutostartHidden(); }
+    bool SetAutostartHidden(bool hidden) override { return lopperelay::SetAutostartHidden(hidden); }
 
 private:
     // 去系统边框（两个平台都做）。Windows 额外让 Win11 给圆角（老系统上这个调用会失败，无害）
@@ -249,6 +285,8 @@ private:
     loppe::LaunchOptions options_;
     std::weak_ptr<loppe::AppMainScene> scene_;
     bool          checkOnly_ = false;
+    bool          pendingHide_ = false;
+    int           shownFrames_ = 0;
     GLFWwindow*   win_ = nullptr;
 
     // 产品策略：最小窗口尺寸（引擎只按传进去的数值钳制，不猜业务）。
@@ -258,5 +296,6 @@ private:
     // 无边框窗口装饰（标题栏拖动 / 双击最大化 / 边缘缩放 / 光标）：本工程的定制件，
     // 不属于引擎 —— 引擎只负责输入链本身（捕获与指针状态的真值）
     lopperelay::BorderlessWindowChrome chrome_;
+    lopperelay::TrayIcon           tray_;
 };
 

@@ -54,6 +54,7 @@ std::vector<std::string> Utf8Args(int argc, char* argv[])
 #endif
 
 // --name=笔记本  --password=xxx  --port=47811  --group=239.255.42.99  --demo
+// --start-hidden        启动后隐藏窗口只留托盘（开机自启静默用，手点不加）
 // --inbox=D:/收件箱     收件目录（默认 用户目录/Downloads/LoppeRelay）
 // --send=D:/a.pdf       启动后等第一台设备认证完成就把这个文件发过去（可重复，测试用）
 loppe::LaunchOptions ParseOptions(const std::vector<std::string>& args)
@@ -68,6 +69,8 @@ loppe::LaunchOptions ParseOptions(const std::vector<std::string>& args)
         };
         if (arg == "--demo") {
             options.demo = true;
+        } else if (arg == "--start-hidden") {
+            options.startHidden = true;
         } else if (!value("--name").empty()) {
             options.deviceName = value("--name");
         } else if (!value("--password").empty()) {

@@ -19,6 +19,13 @@ public:
     virtual void MinimizeWindow() = 0;
     virtual void ToggleMaximizeWindow() = 0;
     virtual void CloseWindow() = 0;
+    virtual void ShowWindow() = 0;
+    virtual void ExitApp() = 0;
+    virtual bool AutostartSupported() const = 0;
+    virtual bool AutostartEnabled() const = 0;
+    virtual bool SetAutostart(bool enabled) = 0;
+    virtual bool AutostartHidden() const = 0;
+    virtual bool SetAutostartHidden(bool hidden) = 0;
 };
 
 // 启动参数（命令行给了就用命令行，没给就用这套默认值）
@@ -29,6 +36,7 @@ struct LaunchOptions {
     int         port       = 47811;
     bool        demo       = false;  // true = 用假设备，不碰网络
     std::string inboxDir;            // 空 = 用户目录下的 Downloads/LoppeRelay
+    bool        startHidden = false;     // 开机静默：启动后隐藏窗口，只留托盘
     std::vector<std::string> dropFiles;  // 启动时直接排队发出去（自检/脚本用）
 };
 

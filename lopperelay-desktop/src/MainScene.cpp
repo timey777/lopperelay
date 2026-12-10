@@ -485,6 +485,20 @@ void AppMainScene::RefreshSettings()
     const std::string name = groups_.deviceName();
     SetTextById("set-name", name);
 
+    // 开机启动：Linux 整段藏起来（宿主报不支持）。状态从注册表读回，不缓存。
+    const bool canAutostart = windowHost_ != nullptr && windowHost_->AutostartSupported();
+    SetClassById("set-autostart-sec", "none", !canAutostart);
+    SetClassById("set-autostart-row", "none", !canAutostart);
+    SetClassById("set-autostart-hidden-row", "none", !canAutostart);
+    if (canAutostart) {
+        const bool on = windowHost_->AutostartEnabled();
+        SetClassById("switch-autostart", "switch-on", on);
+        SetClassById("switch-autostart", "switch-off", !on);
+        const bool hidden = windowHost_->AutostartHidden();
+        SetClassById("switch-autostart-hidden", "switch-on", hidden);
+        SetClassById("switch-autostart-hidden", "switch-off", !hidden);
+    }
+
     const auto infos = groups_.groups();
     std::string groupRows;
     std::vector<std::string> delIds;   // 与胶囊行顺序一致，供退出按钮绑定
@@ -869,6 +883,20 @@ void AppMainScene::BindDialogActions()
 {
     // 设置
     onClick("#set-close", [this](UIEventSystem::UIEvent&) { HideSettings(); });
+    onClick("#switch-autostart", [this](UIEventSystem::UIEvent&) {
+        if (windowHost_ == nullptr) return;
+        const bool on = !windowHost_->AutostartEnabled();
+        windowHost_->SetAutostart(on);
+        SetClassById("switch-autostart", "switch-on", on);
+        SetClassById("switch-autostart", "switch-off", !on);
+    });
+    onClick("#switch-autostart-hidden", [this](UIEventSystem::UIEvent&) {
+        if (windowHost_ == nullptr) return;
+        const bool on = !windowHost_->AutostartHidden();
+        windowHost_->SetAutostartHidden(on);
+        SetClassById("switch-autostart-hidden", "switch-on", on);
+        SetClassById("switch-autostart-hidden", "switch-off", !on);
+    });
     onClick("#set-name-apply", [this](UIEventSystem::UIEvent&) {
         ControlManager* mgr = getControlManager();
         if (!mgr) return;

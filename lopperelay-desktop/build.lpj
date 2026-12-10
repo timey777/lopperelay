@@ -77,7 +77,7 @@ exe lopperelay_desktop {
         # iphlpapi：core 的设备 uid 从网卡 MAC 派生（GetAdaptersInfo）
         # shell32：main.cpp 用 CommandLineToArgvW 取宽字符命令行（否则中文设备名变方块）
         # bcrypt：握手 nonce 的随机数来自 BCryptGenRandom（util/random.cpp）
-        link += [ opengl32, gdi32, comctl32, dwmapi, ws2_32, iphlpapi, shell32, bcrypt ]
+        link += [ opengl32, gdi32, comctl32, dwmapi, ws2_32, iphlpapi, shell32, bcrypt, advapi32 ]
     }
 
     # 通用库放在引擎之后（静态库之间的先后对符号解析有影响）；
