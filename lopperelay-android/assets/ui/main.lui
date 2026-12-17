@@ -29,7 +29,11 @@
     .switch-dot { width: 16px; height: 16px; border-radius: 8px; background-color: #ffffff; }
     .switch-on  { background-color: #287ab4; padding-right: 2px; }
     .switch-off { background-color: #d5dee5; padding-left: 2px; }
-    .switchlabel{ font-size: 11px; color: #858d94; margin-left: 6px; }
+    /* 开关说明文字统一放在开关左边：和麦克风行同一套排版，两行开关右缘对齐 */
+    .switchlabel{ font-size: 12px; color: #626970; margin-right: 6px; }
+    .miclabel   { font-size: 12px; color: #626970; }
+    /* 麦克风开关行：独立的一行设置项，和发送框拉开间距、行高留够触控尺寸 */
+    .micbar     { width: 100%; margin-top: 14px; min-height: 32px; }
     .rows       { width: 100%; margin-top: 12px; }
 
     /* 卡片：和桌面同一套 class，尺寸按触控放大 */
@@ -87,6 +91,8 @@
     .streamhead { width: 100%; margin-top: 14px; }
     .stream     { width: 100%; margin-top: 8px; min-height: 96px;
                   overflow-y: scroll; overflow-x: hidden; }
+    /* 没有传输记录时不让历史区平分屏幕高度（否则中间空一大块、目录被压到下半屏） */
+    .stream-idle { min-height: 0; }
     .clip       { width: 100%; border-radius: 8px;
                   padding-left: 8px; padding-right: 8px;
                   padding-top: 9px; padding-bottom: 9px; }
@@ -146,6 +152,7 @@
     .files      { display: flex; flex-direction: column; flex-grow: 1; flex-shrink: 1; }
     .streamhead { display: flex; flex-direction: row; align-items: center; flex-shrink: 0; }
     .stream     { display: flex; flex-direction: column; flex-grow: 1; flex-shrink: 1; }
+    .stream-idle { flex-grow: 0; flex-shrink: 0; }
     .switch     { display: flex; align-items: center; }
     .switch-on  { justify-content: flex-end; }
     .switch-off { justify-content: flex-start; }
@@ -162,6 +169,7 @@
     .rname      { display: flex; flex-direction: row; align-items: center; }
     .selbtn     { display: flex; align-items: center; justify-content: center; }
     .sendbar    { display: flex; flex-direction: row; align-items: center; flex-shrink: 0; }
+    .micbar     { display: flex; flex-direction: row; align-items: center; flex-shrink: 0; }
     .send-input { flex-grow: 1; flex-shrink: 1; }
     .sendbtn    { display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
     .delbtn     { display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
@@ -203,12 +211,19 @@ panel(id="root", class="app") {
         },
         text(id="send-hint", class="send-hint none", value=""),
 
+        /* 麦克风：把手机声音实时传给电脑。默认关（switch-off），开了才采集，省电 */
+        panel(class="micbar") {
+            text(class="miclabel", value="麦克风给电脑"),
+            panel(class="fill"),
+            panel(id="switch-mic", class="switch switch-off") { panel(class="switch-dot") }
+        },
+
         /* 上栏：传输历史（BuildUnifiedStreamDsl）。收到的/发出去的按时间混排，自己滚 */
         panel(class="head streamhead") {
             text(class="section", value="传输历史"),
             panel(class="fill"),
-            panel(id="switch-clip", class="switch switch-on") { panel(class="switch-dot") },
-            text(class="switchlabel", value="同步")
+            text(class="switchlabel", value="同步"),
+            panel(id="switch-clip", class="switch switch-on") { panel(class="switch-dot") }
         },
         panel(id="list-clip", class="stream") {},
 

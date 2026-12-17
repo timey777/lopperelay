@@ -9,6 +9,7 @@ namespace app {
 
 void InitializeJavaVm(JavaVM* vm);
 JNIEnv* GetJniEnv(bool* didAttach);
+void RequestMicFromNative(bool on);
 void ReleaseJniEnv(bool didAttach);
 
 void ConfigurePlatform(JNIEnv* env, AAssetManager* assetManager, std::string filesDir);

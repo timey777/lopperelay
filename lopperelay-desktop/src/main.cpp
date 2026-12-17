@@ -9,6 +9,7 @@
 
 #include "app_delegate.h"
 #include "engine_clipboard.h"   // 剪贴板接到引擎（三端统一，文本 + 文件）
+#include "mic_driver.h"
 #include "single_instance.h"
 #include "lopperelay_core.h"
 
@@ -184,6 +185,24 @@ int main(int argc, char* argv[])
         return 0;
     }
 
+    // 手动重装虚拟麦克风驱动（跳过"已忽略"记忆，强制弹 UAC）
+    //   LoppeRelay.exe --install-mic-driver [--quiet]
+    // --quiet：安装向导收尾时调用——不弹提示框；退出码 3010 = 驱动已装但需重启，
+    // 向导完成页据此显示「立即重启」。
+    if (first == "--install-mic-driver") {
+        bool quiet = false;
+        for (const std::string& a : args) if (a == "--quiet") quiet = true;
+        std::string err;
+        bool needsReboot = false;
+        const bool ok = lopperelay::mic_driver::InstallNow(&err, quiet, &needsReboot);
+        if (!quiet) {
+            std::printf("[mic-driver] %s\n",
+                        ok ? (needsReboot ? "已安装，重启电脑后生效" : "已装或无需安装") : err.c_str());
+        }
+        if (ok && needsReboot) return 3010;   // ERROR_SUCCESS_REBOOT_REQUIRED
+        return ok ? 0 : 1;
+    }
+
     // 界面自检：开窗、装场景、立刻退出，只为看 .lui 能不能解析。
     //   lopperelay_desktop.exe --check
     // 解析器依赖 run() 里的引擎初始化，所以这里不能像 --selftest 那样完全无头。
@@ -199,6 +218,13 @@ int main(int argc, char* argv[])
     if (!checkOnly && !app::AcquireSingleInstance(options.port)) {
         std::fprintf(stderr, "[lopperelay] 已经有一个实例在运行（端口 %d）\n", options.port);
         return 0;
+    }
+
+    // Windows：首次启动若没装虚拟音频驱动，提权静默装上（装过或用户忽略过就不再弹）。
+    // 必须在建窗前、主线程做：ShellExecuteEx(runas) + 等待 + 重启提示都是模态的。
+    if (!checkOnly) {
+        std::string driverErr;
+        lopperelay::mic_driver::EnsureInstalled(&driverErr);
     }
 
     // 渲染后端：默认 OpenGL（显卡驱动）。build.lpj 的 define 里加上 LOPPE_RENDER_CPU

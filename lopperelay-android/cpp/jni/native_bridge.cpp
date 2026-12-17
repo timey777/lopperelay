@@ -101,6 +101,33 @@ Java_com_example_lopperelay_1android_NativeBridge_onSharedFile(JNIEnv* env, jcla
     app::AndroidRuntime::Instance().onSharedFile(jstringToUtf8(env, path));
 }
 
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_example_lopperelay_1android_NativeBridge_onMicStart(JNIEnv*, jclass) {
+    return app::AndroidRuntime::Instance().startMic() ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_example_lopperelay_1android_NativeBridge_onMicFrame(JNIEnv* env, jclass, jshortArray frame) {
+    if (!frame) return;
+    const jsize n = env->GetArrayLength(frame);
+    jshort* data = env->GetShortArrayElements(frame, nullptr);
+    if (data) {
+        app::AndroidRuntime::Instance().pushMicFrame(
+            reinterpret_cast<const std::int16_t*>(data), static_cast<std::size_t>(n));
+        env->ReleaseShortArrayElements(frame, data, JNI_ABORT);
+    }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_example_lopperelay_1android_NativeBridge_onMicStop(JNIEnv*, jclass) {
+    app::AndroidRuntime::Instance().stopMic();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_example_lopperelay_1android_NativeBridge_micState(JNIEnv*, jclass, jboolean on) {
+    app::AndroidRuntime::Instance().setMicState(on == JNI_TRUE);
+}
+
 jint JNI_OnLoad(JavaVM* vm, void*) {
     app::InitializeJavaVm(vm);
     return JNI_VERSION_1_6;

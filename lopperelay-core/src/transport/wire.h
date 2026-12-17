@@ -15,6 +15,9 @@
 //   A Ack     回执（id / 成功与否 / 原因）
 //   X Abort   不发了（id / 原因）
 //   C Clip    剪贴板（种类 / 文本）
+//   M MicOn   手机开始推麦克风流（流 id / 采样率）
+//   N MicPcm  一段 μ-law 音频（流 id / 序号 / 字节）
+//   F MicOff  麦克风流结束（流 id）
 //
 // Request/Permit 是 Offer 之前的一层"握手"：只有 requireConfirm 的会话才走。
 // 免确认的会话（自建组）直接发 Offer，行为与加这两条消息之前完全一样。
@@ -37,6 +40,9 @@ enum class MsgType : std::uint8_t {
     Ack     = 'A',
     Abort   = 'X',
     Clip    = 'C',
+    MicOn   = 'M',
+    MicPcm  = 'N',
+    MicOff  = 'F',
 };
 
 enum class ClipKind : std::uint8_t {
@@ -92,6 +98,27 @@ struct ClipMessage {
 
 bool EncodeClip(const ClipMessage& clip, std::string* out);
 bool DecodeClip(const std::string& message, ClipMessage* out);
+
+// ── 麦克风音频流 ──
+struct MicOnMessage {
+    std::string id;          // 一次推流的唯一标识，关流时带回同一个
+    std::uint32_t sampleRate = 8000;
+};
+bool EncodeMicOn(const MicOnMessage& on, std::string* out);
+bool DecodeMicOn(const std::string& message, MicOnMessage* out);
+
+struct MicPcmMessage {
+    std::string   id;
+    std::uint32_t seq = 0;   // 单调递增，接收端据此丢重复/乱序
+    std::string   ulaw;      // G.711 μ-law 字节，一个字节一个采样点
+};
+bool EncodeMicPcm(const MicPcmMessage& pcm, std::string* out);
+bool DecodeMicPcm(const std::string& message, MicPcmMessage* out);
+
+bool EncodeMicOff(const std::string& id, std::string* out);
+bool DecodeMicOff(const std::string& message, std::string* out);
+
+std::string MakeMicStreamId();
 
 }  // namespace transport
 }  // namespace lopperelay

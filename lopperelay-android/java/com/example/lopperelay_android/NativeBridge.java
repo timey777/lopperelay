@@ -27,4 +27,11 @@ public final class NativeBridge {
     public static native boolean handleBackPressed();
     /** 系统分享：分享进来的文件已落盘到绝对路径，交给 native 弹"选择接收方"。 */
     public static native void onSharedFile(String path);
+
+    // 麦克风：Java 采集线程把一帧 PCM 推进 native；start/stop 开流关流。
+    public static native boolean onMicStart();
+    public static native void onMicFrame(short[] pcm);
+    public static native void onMicStop();
+    /** 采集真正开/关后回传给 native 更新开关外观（在 GL 线程调用）。 */
+    public static native void micState(boolean on);
 }

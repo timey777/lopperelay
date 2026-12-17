@@ -343,4 +343,21 @@ void InstallAndroidClipboard()
     });
 }
 
+void RequestMicFromNative(bool on)
+{
+    bool didAttach = false;
+    JNIEnv* env = GetJniEnv(&didAttach);
+    if (!env) return;
+
+    jclass activityClass = env->FindClass("com/example/lopperelay_android/MainActivity");
+    if (activityClass) {
+        const char* method = on ? "requestMic" : "stopMic";
+        jmethodID id = env->GetStaticMethodID(activityClass, method, "()V");
+        if (id) env->CallStaticVoidMethod(activityClass, id);
+        env->DeleteLocalRef(activityClass);
+    }
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    ReleaseJniEnv(didAttach);
+}
+
 }  // namespace app

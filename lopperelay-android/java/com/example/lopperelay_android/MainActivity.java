@@ -2,19 +2,24 @@ package com.example.lopperelay_android;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.util.Log;
+import android.widget.Toast;
 
 public class MainActivity extends Activity {
     private static final String TAG = "LoppeRelayMain";
+    private static final int REQ_RECORD_AUDIO = 1001;
 
     private LoppeSurfaceView view;
+    private static MainActivity sInstance;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(Bundle.EMPTY);
+        sInstance = this;
 
         LoppePlatform.initialize(this);
 
@@ -67,8 +72,42 @@ public class MainActivity extends Activity {
         setIntent(new Intent(this, MainActivity.class));
     }
 
+    /** native 的麦克风开关点下时调用：先要权限，拿到再开采集。 */
+    public static void requestMic() {
+        Activity a = sInstance;
+        if (a == null) return;
+        boolean granted = Build.VERSION.SDK_INT < 23
+                || a.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                   == PackageManager.PERMISSION_GRANTED;
+        if (granted) {
+            MicCapture.get().start();
+        } else {
+            a.requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},
+                                 REQ_RECORD_AUDIO);
+        }
+    }
+
+    /** native 的麦克风开关关闭时调用。 */
+    public static void stopMic() {
+        MicCapture.get().stop();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_RECORD_AUDIO) {
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                MicCapture.get().start();
+            } else {
+                Toast.makeText(this, "需要麦克风权限才能把声音传给电脑", Toast.LENGTH_SHORT).show();
+            }
+        }
+    }
+
     @Override
     protected void onDestroy() {
+        MicCapture.get().stop();
+        if (sInstance == this) sInstance = null;
         super.onDestroy();   // 组播锁归服务管，界面销毁不释放
     }
 

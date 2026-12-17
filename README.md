@@ -44,6 +44,7 @@ loppe-cli config . Debug         # 只解析并打印清单，不编译
 | 剪贴板 | 真实（文本双向同步，开关默认：共享组关 / 自建组开，可切换并落盘；40 条历史） |
 | 多组 | 默认共享组 + 自建组同时在线，设置弹窗里管理 |
 | 发送确认 | 共享组发文件要先问对方同意；自建组免确认 |
+| 麦克风 | 手机麦克风实时传给电脑当输入设备；开关在手机端、默认关（见 [文档](docs/lopperelay/MICROPHONE.md)） |
 
 **两组**：程序启动就有一个默认共享组（密码 `lopperelay-demo-2026`），装了的人自动同组；点标题栏「设置」可改设备名、加自建组（组名 + 至少 10 位密码）。共享组发文件要先弹窗问对方「接收/拒绝」，剪贴板同步默认关；自建组免确认、剪贴板默认开，收到的文件落 `收件根目录/<组名>/`（共享组落 `收件根目录/共享/`）。剪贴板开关在右侧页脚，改完写进 `groups.cfg`。
 
@@ -88,6 +89,7 @@ build/Debug/LoppeRelay.exe --check       # 开窗→装场景→立刻退出，�
 | [架构与设计](docs/lopperelay/ARCHITECTURE.md) | 三层结构、模块边界、设计约定 |
 | [发现与握手](docs/lopperelay/NETWORK.md) | 局域网发现、名片协议、挑战应答、加密会话 |
 | [传输与剪贴板](docs/lopperelay/TRANSPORT.md) | 文件传输帧格式、原子落盘、进度、剪贴板同步 |
+| [手机麦克风](docs/lopperelay/MICROPHONE.md) | 手机声音传给电脑、虚拟麦克风、权限与省电 |
 | [桌面端](docs/lopperelay/DESKTOP.md) | 无边框窗口、与设计稿的差异 |
 | [已知坑](docs/lopperelay/PITFALLS.md) | 构建和运行时踩过的坑 |
 | [引擎文档](docs/loppe-ui/) | LOPPE UI 的 DSL / 控件 / CLI 手册 |

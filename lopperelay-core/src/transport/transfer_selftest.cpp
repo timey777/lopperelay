@@ -10,7 +10,9 @@
 
 #include "link/peer_session.h"
 #include "transport/clipboard_sync.h"
+#include "transport/mic_bridge.h"
 #include "transport/file_receiver.h"
+#include "transport/ulaw.h"
 #include "format/transfer_rows.h"
 #include "transport/transfer_service.h"
 #include "transport/wire.h"
@@ -648,6 +650,187 @@ bool TestQueuedCancel(std::string* report)
     return true;
 }
 
+bool TestUlaw(std::string* report)
+{
+    const std::int16_t samples[] = {0, 1, -1, 100, -100, 1000, -1000, 8000, -8000, 30000, -30000};
+    for (std::int16_t sample : samples) {
+        const std::uint8_t byte = Pcm16ToUlaw(sample);
+        const std::int16_t back = UlawToPcm16(byte);
+        const int err = (back > sample) ? (back - sample) : (sample - back);
+        if (err > 512) {
+            return Fail(report, "μ-law 往返误差过大：" + std::to_string(sample) +
+                                " -> " + std::to_string(back));
+        }
+    }
+    if (Pcm16ToUlaw(0) != Pcm16ToUlaw(0)) return Fail(report, "μ-law 确定性失败");
+
+    std::string pcmBytes;
+    const std::int16_t block[] = {0, 1000, -1000, 5000};
+    Pcm16ToUlaw(block, 4, &pcmBytes);
+    if (pcmBytes.size() != 4) return Fail(report, "μ-law 批量编码长度不对");
+    std::string decoded;
+    if (!UlawToPcm16(pcmBytes.data(), pcmBytes.size(), &decoded)) {
+        return Fail(report, "μ-law 批量解码失败");
+    }
+    if (decoded.size() != 8) return Fail(report, "μ-law 批量解码长度不对");
+    return true;
+}
+
+bool TestMicWire(std::string* report)
+{
+    MicOnMessage on;
+    on.id = "m0001";
+    on.sampleRate = 8000;
+    std::string message;
+    if (!EncodeMicOn(on, &message)) return Fail(report, "MicOn 编不出来");
+    MicOnMessage onBack;
+    if (!DecodeMicOn(message, &onBack)) return Fail(report, "MicOn 解不回来");
+    if (onBack.id != on.id || onBack.sampleRate != on.sampleRate) {
+        return Fail(report, "MicOn 过一趟变了");
+    }
+
+    MicPcmMessage pcm;
+    pcm.id = "m0001";
+    pcm.seq = 42;
+    pcm.ulaw = std::string("\x00\xFF\x7F\x80", 4);
+    if (!EncodeMicPcm(pcm, &message)) return Fail(report, "MicPcm 编不出来");
+    MicPcmMessage pcmBack;
+    if (!DecodeMicPcm(message, &pcmBack)) return Fail(report, "MicPcm 解不回来");
+    if (pcmBack.id != pcm.id || pcmBack.seq != pcm.seq || pcmBack.ulaw != pcm.ulaw) {
+        return Fail(report, "MicPcm 过一趟变了");
+    }
+
+    if (!EncodeMicOff("m0001", &message)) return Fail(report, "MicOff 编不出来");
+    std::string offBack;
+    if (!DecodeMicOff(message, &offBack) || offBack != "m0001") {
+        return Fail(report, "MicOff 解不回来");
+    }
+    if (DecodeMicPcm(message, &pcmBack)) return Fail(report, "MicOff 被当成了 MicPcm");
+    return true;
+}
+
+namespace {
+
+class FakeMicSink : public IMicSink {
+public:
+    bool Open(std::uint32_t rate) override
+    {
+        opened = true;
+        sampleRate = rate;
+        return true;
+    }
+    void WritePcm(const char*, std::size_t bytes) override
+    {
+        std::lock_guard<std::mutex> lock(mu);
+        written += bytes;
+    }
+    void Close() override { opened = false; }
+
+    std::atomic<bool> opened{false};
+    std::uint32_t sampleRate = 0;
+    std::atomic<std::size_t> written{0};
+    std::mutex mu;
+};
+
+}  // namespace
+
+bool TestMicEndToEnd(std::string* report)
+{
+    link::PeerCard cardA;
+    cardA.id = "mic-a";
+    cardA.name = "手机";
+    cardA.tag = "TAG";
+    link::PeerCard cardB;
+    cardB.id = "mic-b";
+    cardB.name = "电脑";
+    cardB.tag = "TAG";
+
+    std::shared_ptr<link::SessionChannel> sessionB;
+    std::shared_ptr<link::IPeerSession> sessionA =
+        link::MakeMemorySessionPair(cardB, cardA, &sessionB);
+
+    TransferService sender;
+    TransferService receiver;
+    sender.AttachSessionForTest(sessionA);
+    receiver.AttachSessionForTest(sessionB);
+
+    FakeMicSink sink;
+    MicBridge recvBridge(&receiver);
+    recvBridge.SetSink(&sink);
+    receiver.SetOnMicOn([&recvBridge](const MicOnMessage& on, const std::string& from) {
+        recvBridge.OnMicOn(on, from);
+    });
+    receiver.SetOnMicPcm([&recvBridge](const MicPcmMessage& pcm, const std::string& from) {
+        recvBridge.OnMicPcm(pcm, from);
+    });
+    receiver.SetOnMicOff([&recvBridge](const std::string& id, const std::string& from) {
+        recvBridge.OnMicOff(id, from);
+    });
+
+    MicBridge sendBridge(&sender);
+    if (!sendBridge.BeginStream()) return Fail(report, "麦克风开流失败");
+
+    std::int16_t block[kMicSamplesPerFrame];
+    for (std::size_t i = 0; i < kMicSamplesPerFrame; ++i) {
+        block[i] = static_cast<std::int16_t>((i % 32) * 100);
+    }
+    const long long deadline = TransferJob::nowMs() + 5000;
+    while (TransferJob::nowMs() < deadline && sink.written.load() < kMicPcmBytesPerFrame * 3) {
+        sendBridge.PushFrame(reinterpret_cast<const char*>(block), kMicPcmBytesPerFrame);
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    const bool opened = sink.opened.load();
+    sendBridge.EndStream();
+
+    if (sink.written.load() < kMicPcmBytesPerFrame) {
+        return Fail(report, "接收端音频数据不足一帧：" + std::to_string(sink.written.load()));
+    }
+    if (!opened) return Fail(report, "接收端没有打开输出设备");
+    return true;
+}
+
+// 后加入场景：发送端开流时还没有会话，MicOn 丢给了 0 个人；之后会话建立，
+// 只有 MicPcm 陆续到达。接收端必须能自己认出这是新流、打开 sink 并开始接收。
+bool TestMicLateJoin(std::string* report)
+{
+    TransferService receiver;
+    FakeMicSink sink;
+    MicBridge recvBridge(&receiver);
+    recvBridge.SetSink(&sink);
+
+    std::int16_t block[kMicSamplesPerFrame];
+    for (std::size_t i = 0; i < kMicSamplesPerFrame; ++i) {
+        block[i] = static_cast<std::int16_t>((int)i * 100);
+    }
+    std::string ulaw;
+    Pcm16ToUlaw(block, kMicSamplesPerFrame, &ulaw);
+    if (ulaw.empty()) return Fail(report, "μ-law 编码失败");
+
+    MicPcmMessage pcm;
+    pcm.id = "late-stream";
+    pcm.seq = 1;
+    pcm.ulaw = ulaw;
+    recvBridge.OnMicPcm(pcm, "手机");
+
+    if (!sink.opened) return Fail(report, "后加入：收到 MicPcm 没有打开输出设备");
+    if (sink.sampleRate != kMicSampleRate) return Fail(report, "后加入：sink 采样率不对");
+    if (sink.written.load() != kMicPcmBytesPerFrame) {
+        return Fail(report, "后加入：首帧没有写入输出：" + std::to_string(sink.written.load()));
+    }
+
+    pcm.seq = 2;
+    recvBridge.OnMicPcm(pcm, "手机");
+    if (sink.written.load() != kMicPcmBytesPerFrame * 2) {
+        return Fail(report, "后加入：第二帧没有写入输出");
+    }
+    // 重复序号要丢
+    recvBridge.OnMicPcm(pcm, "手机");
+    if (sink.written.load() != kMicPcmBytesPerFrame * 2) {
+        return Fail(report, "后加入：重复序号没有被丢弃");
+    }
+    return true;
+}
+
 }  // namespace
 
 bool RunTransferSelfTest(std::string* report)
@@ -665,6 +848,10 @@ bool RunTransferSelfTest(std::string* report)
     if (!TestQueuedCancel(report)) return false;
     if (!TestEndToEnd(report)) return false;
     if (!TestDirectoryEndToEnd(report)) return false;
+    if (!TestUlaw(report)) return false;
+    if (!TestMicWire(report)) return false;
+    if (!TestMicEndToEnd(report)) return false;
+    if (!TestMicLateJoin(report)) return false;
     return true;
 }
 

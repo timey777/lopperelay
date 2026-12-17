@@ -207,6 +207,25 @@ public:
         FlushSharedFiles();
     }
 
+    bool startMic() {
+        return initialized_ && scene_ && scene_->StartMic();
+    }
+
+    void pushMicFrame(const std::int16_t* pcm, std::size_t samples) {
+        if (initialized_ && scene_) scene_->PushMicFrame(pcm, samples);
+    }
+
+    void stopMic() {
+        if (initialized_ && scene_) scene_->StopMic();
+    }
+
+    void setMicState(bool on) {
+        if (!initialized_ || !scene_) return;
+        loppe::UiDispatcher::instance().post([scene = scene_, on] {
+            scene->SetMicUi(on);
+        });
+    }
+
     void FlushSharedFiles() {
         if (!initialized_ || !scene_ || pendingSharedFiles_.empty()) return;
         // 一次 picked 多份就排队弹；逐个 post，避免同一次派发里重挂弹窗
@@ -572,6 +591,22 @@ bool AndroidRuntime::handleBackPressed() {
 
 void AndroidRuntime::onSharedFile(std::string path) {
     runtimeImpl().onSharedFile(std::move(path));
+}
+
+bool AndroidRuntime::startMic() {
+    return runtimeImpl().startMic();
+}
+
+void AndroidRuntime::pushMicFrame(const std::int16_t* pcm, std::size_t samples) {
+    runtimeImpl().pushMicFrame(pcm, samples);
+}
+
+void AndroidRuntime::stopMic() {
+    runtimeImpl().stopMic();
+}
+
+void AndroidRuntime::setMicState(bool on) {
+    runtimeImpl().setMicState(on);
 }
 
 }  // namespace app

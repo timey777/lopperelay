@@ -44,6 +44,7 @@ Done: password → identity (tag / fingerprint / authKey), device model, LAN dis
 | Clipboard | Real (bidirectional text sync, toggle defaults: shared group off / own groups on, persisted; 40 history entries) |
 | Multiple groups | Default shared group + self-created groups online at once, managed in the Settings dialog |
 | Send confirmation | Shared group asks the peer to accept before sending; own groups skip it |
+| Microphone | Phone mic streamed to the PC as an input device; switch is on the phone, off by default (see [docs](docs/lopperelay/MICROPHONE_EN.md)) |
 
 **Groups**: a default shared group exists on startup (password `lopperelay-demo-2026`); everyone with the app joins it automatically. Click "Settings" in the title bar to rename this device or add an own group (name + password of at least 10 characters). The shared group asks the peer "Accept / Reject" before sending a file and has clipboard sync off by default; own groups skip confirmation, default clipboard sync to on, and put received files under `inbox/<group>/` (shared group uses `inbox/shared/`). The clipboard toggle is in the right footer and is saved to `groups.cfg`.
 
@@ -88,6 +89,7 @@ Run `--check` after editing a `.lui` — faster than opening the app each time. 
 | [Architecture](docs/lopperelay/ARCHITECTURE_EN.md) | Three-layer structure, module boundaries, design conventions |
 | [Discovery & handshake](docs/lopperelay/NETWORK_EN.md) | LAN discovery, beacon protocol, challenge-response, encrypted sessions |
 | [Transport & clipboard](docs/lopperelay/TRANSPORT_EN.md) | Transfer frame format, atomic writes, progress, clipboard sync |
+| [Phone microphone](docs/lopperelay/MICROPHONE_EN.md) | Phone audio to PC, virtual mic, permissions and power |
 | [Desktop](docs/lopperelay/DESKTOP_EN.md) | Borderless window, differences from the design mockup |
 | [Pitfalls](docs/lopperelay/PITFALLS_EN.md) | Build and runtime gotchas |
 | [Engine docs](docs/loppe-ui/) | LOPPE UI manuals for DSL / controls / CLI |

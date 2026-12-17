@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -32,6 +34,13 @@ public:
     // 宿主每帧调一次（AndroidRuntime::step）：长按判定要一个"没有事件也会走"的时钟，
     // 收件目录的兜底重扫也搭在这上面（1.5 秒节流）。
     void onFrame();
+
+    // 麦克风：Java 采集线程经 JNI → AndroidRuntime → 这里 → 默认组的 MicBridge。
+    bool StartMic();
+    void PushMicFrame(const std::int16_t* pcm, std::size_t samples);
+    void StopMic();
+    void SetMicUi(bool on);
+    bool micOn() const { return micOn_; }
 
 private:
     void Refresh();
@@ -85,6 +94,7 @@ private:
     bool      longPressFired_ = false;   // 长按已进管理：紧跟的 Click 不算"打开"
     bool      manageMode_ = false;       // 管理态：行尾露出"删"
     bool      syncOn_ = true;            // 传输历史头上的剪贴板同步开关（初值取组配置）
+    bool      micOn_ = false;            // 麦克风推流开关（默认关，省电）
     std::vector<SelectedTarget> selectedTargets_;   // 设备卡多选
     std::string lastRowsDsl_;            // 同上：设备列表没变就不重挂
     std::string lastStreamDsl_;          // 同上：历史流没变就不重挂

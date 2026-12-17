@@ -197,6 +197,18 @@ void LoppeRelayService::Start()
     });
     if (clipboard_) clipboard_->Start();
 
+    // 音频流：收到对端的 MicOn/Pcm/Off 交给本组的 MicBridge 解码。
+    // 是否真的喂给虚拟麦克风由宿主 SetSink 决定（没设就只收不播）。
+    transfers_.SetOnMicOn([this](const transport::MicOnMessage& on, const std::string& from) {
+        mic_.OnMicOn(on, from);
+    });
+    transfers_.SetOnMicPcm([this](const transport::MicPcmMessage& pcm, const std::string& from) {
+        mic_.OnMicPcm(pcm, from);
+    });
+    transfers_.SetOnMicOff([this](const std::string& id, const std::string& from) {
+        mic_.OnMicOff(id, from);
+    });
+
     if (source_) {
         PeerContext ctx;
         ctx.identity = &identity_;

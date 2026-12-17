@@ -184,6 +184,9 @@ struct Worker {
         case MsgType::Ack:     HandleAck(message); break;
         case MsgType::Abort:   HandleAbort(message); break;
         case MsgType::Clip:    HandleClip(message); break;
+        case MsgType::MicOn:   HandleMicOn(message); break;
+        case MsgType::MicPcm:  HandleMicPcm(message); break;
+        case MsgType::MicOff:  HandleMicOff(message); break;
         default: break;  // 不认识的消息直接忽略：宁可少做，不要乱做
         }
     }
@@ -328,6 +331,27 @@ struct Worker {
         ClipMessage clip;
         if (!DecodeClip(message, &clip)) return;
         if (owner->onClip_) owner->onClip_(clip, peerName);
+    }
+
+    void HandleMicOn(const std::string& message)
+    {
+        MicOnMessage on;
+        if (!DecodeMicOn(message, &on)) return;
+        if (owner->onMicOn_) owner->onMicOn_(on, peerName);
+    }
+
+    void HandleMicPcm(const std::string& message)
+    {
+        MicPcmMessage pcm;
+        if (!DecodeMicPcm(message, &pcm)) return;
+        if (owner->onMicPcm_) owner->onMicPcm_(pcm, peerName);
+    }
+
+    void HandleMicOff(const std::string& message)
+    {
+        std::string id;
+        if (!DecodeMicOff(message, &id)) return;
+        if (owner->onMicOff_) owner->onMicOff_(id, peerName);
     }
 
     TransferService*                    owner = nullptr;
@@ -766,6 +790,66 @@ int TransferService::BroadcastClip(const ClipMessage& clip)
         if (worker->session && worker->session->Send(message)) ++sent;
     }
     return sent;
+}
+
+namespace {
+
+int BroadcastMic(const std::string& message,
+                 std::mutex& mu,
+                 const std::map<std::string, std::shared_ptr<Worker>>& workers)
+{
+    std::vector<std::shared_ptr<Worker>> snapshot;
+    {
+        std::lock_guard<std::mutex> lock(mu);
+        snapshot.reserve(workers.size());
+        for (const auto& item : workers) snapshot.push_back(item.second);
+    }
+    int sent = 0;
+    for (const auto& worker : snapshot) {
+        if (worker->session && worker->session->Send(message)) ++sent;
+    }
+    return sent;
+}
+
+}  // namespace
+
+int TransferService::BroadcastMicOn(const MicOnMessage& on)
+{
+    std::string message;
+    if (!EncodeMicOn(on, &message)) return 0;
+    return BroadcastMic(message, mu_, workers_);
+}
+
+int TransferService::BroadcastMicPcm(const MicPcmMessage& pcm)
+{
+    std::string message;
+    if (!EncodeMicPcm(pcm, &message)) return 0;
+    return BroadcastMic(message, mu_, workers_);
+}
+
+int TransferService::BroadcastMicOff(const std::string& id)
+{
+    std::string message;
+    if (!EncodeMicOff(id, &message)) return 0;
+    return BroadcastMic(message, mu_, workers_);
+}
+
+void TransferService::SetOnMicOn(MicOnHandler handler)
+{
+    std::lock_guard<std::mutex> lock(mu_);
+    onMicOn_ = std::move(handler);
+}
+
+void TransferService::SetOnMicPcm(MicPcmHandler handler)
+{
+    std::lock_guard<std::mutex> lock(mu_);
+    onMicPcm_ = std::move(handler);
+}
+
+void TransferService::SetOnMicOff(MicOffHandler handler)
+{
+    std::lock_guard<std::mutex> lock(mu_);
+    onMicOff_ = std::move(handler);
 }
 
 void TransferService::AttachSessionForTest(const std::shared_ptr<link::IPeerSession>& session)

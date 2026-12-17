@@ -105,6 +105,19 @@ public:
     using ClipHandler = std::function<void(const ClipMessage&, const std::string& fromName)>;
     void SetOnClip(ClipHandler handler);
 
+    // 麦克风音频消息：发给所有已认证会话（工作线程调用，不在 UI 线程）。
+    int BroadcastMicOn(const MicOnMessage& on);
+    int BroadcastMicPcm(const MicPcmMessage& pcm);
+    int BroadcastMicOff(const std::string& id);
+
+    // 收到对端的音频消息（读线程）。上层解码、喂给平台输出设备。
+    using MicOnHandler  = std::function<void(const MicOnMessage&, const std::string& fromName)>;
+    using MicPcmHandler = std::function<void(const MicPcmMessage&, const std::string& fromName)>;
+    using MicOffHandler = std::function<void(const std::string& id, const std::string& fromName)>;
+    void SetOnMicOn(MicOnHandler handler);
+    void SetOnMicPcm(MicPcmHandler handler);
+    void SetOnMicOff(MicOffHandler handler);
+
     // 自检用：直接塞一条会话进来（不经过 PeerLink）。
     // 两端各塞一条内存管道会话，就能在同一个进程里跑完整的
     // "排队 → 发送 → 落盘 → 回执 → 完成"，不用开端口、也不会 flaky。
@@ -160,6 +173,9 @@ private:
     std::map<std::string, std::shared_ptr<Worker>> workers_;
     std::vector<Listener>                         listeners_;
     ClipHandler                                   onClip_;
+    MicOnHandler                                  onMicOn_;
+    MicPcmHandler                                 onMicPcm_;
+    MicOffHandler                                 onMicOff_;
 
     Config          config_;
     link::PeerLink* link_ = nullptr;

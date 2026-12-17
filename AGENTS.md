@@ -123,6 +123,30 @@ build/Debug/LoppeRelay.exe --check       # 开窗→装场景→立刻退出，�
 - 交叉编 Linux：`loppe-cli build . Debug --os=linux`。
 - Windows 分支额外链了 `comctl32`（引擎窗口子类化 `SetWindowSubclass` / `DefSubclassProc` 要用，
   引擎模板默认没列，缺了就 `undefined symbol`）。
+- **手机麦克风输出**（`src/mic_output_win.cpp` / `mic_output_linux.cpp`）：`AppMainScene::AttachMicSinks()`
+  把同一个 sink 挂到**每一组**的 `service()->mic()`，哪个组收到流都能出声。
+  - Windows：WASAPI 找 `CABLE Input` / `Voicemeeter Input` 渲染端点写 PCM；
+    `CLSID/IID` 在 cpp 里本地定义（MinGW 不导出这些符号），`build.lpj` 链 `mmdevapi/ole32/uuid`。
+  - Linux：交叉工具链**没有 libpulse 静态库**，运行时 `dlopen("libpulse-simple.so.0")` 用 `pa_simple_*`，
+    先 `pactl load-module module-null-sink sink_name=lopperelay_mic`，用户选它的 `.monitor` 当麦克风。
+- **Windows 驱动随包带上**（`src/mic_driver_win.cpp`）：基础版 VB-CABLE（donationware，官方许可允许 AS IS
+  捆绑 + 静默安装；A+B/C+D 不许捆）原样放 `lopperelay-desktop/driver/`，`install.cfg` 的 `include` 落成 exe
+  同级的 `driver/`。**安装时**：`lopperelay_installer/main.cpp` 用 selfx 的
+  `ProductHooks.postInstall`（进程内回调，带进度）调用 `driver_post.h::InstallBundledMicDriver`：
+  安装器在 `selfx::RunApp` 判定为安装角色且未提权时 `ShellExecuteEx(runas)` 重开自己（启动时一次 UAC），
+  解压与收尾都在管理员令牌里完成；驱动安装直接起随包 `driver/VBCABLE_Setup_x64.exe -i -h`，按耗时与
+  驱动文件/服务注册回传子进度到向导进度页（独立「虚拟麦克风驱动」进度条），装了就返回退出码 `3010`，
+  向导完成页据此显示「立即重启」勾选框。界面整份自定义在 `lopperelay_installer/wizard_lui.h`
+  （`ProductHooks::wizardLui`）。应用侧 `main.cpp` 单实例后、建窗前仍调 `EnsureInstalled` 兜底；
+  取消 UAC 或装完写 `HKCU\Software\LoppeRelay\VbCableSkipped=1` 防止重复弹，`--install-mic-driver`
+  保留为手动强制重装入口。系统策略仍可能对驱动发布者弹一次信任提示（系统对话框，绕不过），装完必须
+  重启才注册端点。Linux 该模块是空实现。
+  - 安装器的 post-install 钩子/重启提示是加在 loppe 仓库 `tools/selfx` 的（loppe-cli setup 会用
+    `Loppe/template/installer/thirdparty/selfx` 覆盖 `lopperelay_installer/thirdparty/selfx`，改完要同步
+    loppe 仓库 build 出的 `libselfx_core.a` 与 `installer_app.h` 到模板目录）。
+  - WASAPI 的 `IID_IMMDeviceEnumerator` / `IID_IAudioRenderClient` 本地常量要与工具链头文件一致
+    （曾写成错的导致设备枚举永远返回空）。
+  详见 `docs/lopperelay/MICROPHONE.md`。
 
 ### lopperelay-android（安卓）
 
@@ -246,6 +270,12 @@ build/Debug/LoppeRelay.exe --check       # 开窗→装场景→立刻退出，�
   "看不见设备"先看这一行日志里有没有对端那块网卡的网段。
 - 同机开两个实例调发现层时，**先关掉另一个**：Windows 上 `SO_REUSEADDR` 允许多个 socket 绑同一
   端口，但**单播只投给其中一个**，组播才会都收到——会出现"组播能看见、探测没回包"的假象。
+- **手机麦克风**（`java/MicCapture.java` + `NativeBridge` 的 `onMicStart/onMicFrame/onMicStop/micState`）：
+  AudioRecord 8kHz 单声道 16bit，Java 采集线程每 20ms 一帧经 JNI 推给 `AndroidRuntime` → 默认组
+  `MicBridge::PushFrame`（core 编码 μ-law 广播）。**默认关**：`#switch-mic` 点击 → `RequestMicFromNative`
+  → Java `MainActivity.requestMic()` 申请 `RECORD_AUDIO` → 采集；真实状态由 Java 回调 `micState` 更新 UI。
+  Manifest 前台服务类型含 `microphone`（Android 14+）。关开关即 `AudioRecord.release()` 省电。
+  详见 `docs/lopperelay/MICROPHONE.md`。
 
 ## 再加一个子工程
 

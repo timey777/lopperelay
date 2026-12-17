@@ -191,6 +191,14 @@ Result MakeUninstallerStub(const std::string& packagePath, const std::string& ou
 // packagePath 必须**尚未签名** —— 改字节会让它自己的签名失效。
 Result SealUninstaller(const std::string& packagePath, const std::string& signedStubPath);
 
+// ───────────────────────────── PNG 文件 ─────────────────────────────
+
+// 把磁盘上的 PNG 文件读成原始字节（打包期把产品给的图标塞进包用：install.cfg 的
+// icon= / --icon 指到哪就读哪，读到的字节作为 MemoryEntry 进包）。
+// 「是不是 PNG」只在校验这一刻把关 —— 签名不对 = FormatError，打不开 = IoError；
+// 安装器写字节时不再看内容，所以坏图必须在这里拦下。
+Result ReadPngFile(const std::string& path, std::string* out);
+
 // ───────────────────────────── 杂项 ─────────────────────────────
 
 // 解一段内存里的 raw deflate（wbits = -15）。给「编进 exe 的资源」用（如自带的图标）。

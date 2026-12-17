@@ -11,6 +11,7 @@
 //   loppe_installer 传 loppe 的默认配置 + 品牌资源；selfx_installer 传空白默认（只认 install.cfg）。
 // ═══════════════════════════════════════════════════════════════════
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -38,6 +39,23 @@ struct ProductHooks {
     // 向导界面：一份**完整**的 .lui（页树 + 样式），整份替换通用那份
     // （core/wizard_lui_base.h）。空 = 用通用那份。
     const char* wizardLui = nullptr;
+
+    // 安装成功后的产品收尾（Windows）：安装目录下的相对路径，例如 "LoppeRelay.exe"
+    // 或 "driver/setup.exe"。安装向导在解压 + 集成完成后直接运行它并等它结束
+    // （需要提权的步骤由收尾程序自己发起，这样不需要提权时不会白弹一次 UAC）；
+    // 退出码 3010 / 1641 视为「已完成但需要重启」→ 完成页出现「立即重启」勾选框。
+    // 空 = 不做收尾。
+    const char* postInstallExe = nullptr;
+    const char* postInstallArgs = nullptr;
+
+    // 进程内收尾步骤（带进度，优先于 postInstallExe）：产品在自己的代码里实现
+    // （例如安装随包的虚拟麦克风驱动）。参数 dir = 安装目录；report(percent 0..100, 状态文案)
+    // 回传子步骤进度（向导进度页显示独立的驱动进度条）；err 填失败原因。
+    // 返回 0 = 成功、3010 / 1641 = 成功但需要重启 → 完成页「立即重启」勾选框、其他 = 失败。
+    // 空 = 不用。
+    std::function<int(const std::string& dir,
+                      const std::function<void(int, const std::string&)>& report,
+                      std::string* err)> postInstall;
 };
 
 // 安装器进程入口（产品 main 只调它）。

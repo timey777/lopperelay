@@ -1,7 +1,10 @@
 #include "transport/wire.h"
 
+#include <cstdio>
 #include <cstring>
 #include <utility>
+
+#include "util/random.h"
 
 namespace lopperelay {
 namespace transport {
@@ -320,6 +323,81 @@ bool DecodeClip(const std::string& message, ClipMessage* out)
         std::uint8_t flag = 0;
         if (r.Bytes(&flag, 1)) out->manual = (flag != 0);
     }
+    return true;
+}
+
+// ─────────────────────────── 麦克风音频流 ───────────────────────────
+
+std::string MakeMicStreamId()
+{
+    char buf[24];
+    std::snprintf(buf, sizeof(buf), "m%016llx",
+                  static_cast<unsigned long long>(util::RandomU64()));
+    return buf;
+}
+
+bool EncodeMicOn(const MicOnMessage& on, std::string* out)
+{
+    if (out == nullptr || on.id.empty()) return false;
+    std::string body;
+    PutStr(&body, on.id);
+    PutU32(&body, on.sampleRate);
+    out->clear();
+    out->push_back(static_cast<char>(MsgType::MicOn));
+    out->append(body);
+    return true;
+}
+
+bool DecodeMicOn(const std::string& message, MicOnMessage* out)
+{
+    if (out == nullptr || PeekType(message) != MsgType::MicOn) return false;
+    Reader r(message.substr(1));
+    if (!r.Str(&out->id) || out->id.empty()) return false;
+    std::uint32_t rate = 0;
+    if (!r.U32(&rate)) return false;
+    out->sampleRate = rate;
+    return true;
+}
+
+bool EncodeMicPcm(const MicPcmMessage& pcm, std::string* out)
+{
+    if (out == nullptr || pcm.id.empty()) return false;
+    std::string body;
+    PutStr(&body, pcm.id);
+    PutU32(&body, pcm.seq);
+    PutStr(&body, pcm.ulaw);
+    out->clear();
+    out->push_back(static_cast<char>(MsgType::MicPcm));
+    out->append(body);
+    return true;
+}
+
+bool DecodeMicPcm(const std::string& message, MicPcmMessage* out)
+{
+    if (out == nullptr || PeekType(message) != MsgType::MicPcm) return false;
+    Reader r(message.substr(1));
+    if (!r.Str(&out->id) || out->id.empty()) return false;
+    if (!r.U32(&out->seq)) return false;
+    if (!r.Str(&out->ulaw)) return false;
+    return true;
+}
+
+bool EncodeMicOff(const std::string& id, std::string* out)
+{
+    if (out == nullptr || id.empty()) return false;
+    std::string body;
+    PutStr(&body, id);
+    out->clear();
+    out->push_back(static_cast<char>(MsgType::MicOff));
+    out->append(body);
+    return true;
+}
+
+bool DecodeMicOff(const std::string& message, std::string* out)
+{
+    if (out == nullptr || PeekType(message) != MsgType::MicOff) return false;
+    Reader r(message.substr(1));
+    if (!r.Str(out) || out->empty()) return false;
     return true;
 }
 

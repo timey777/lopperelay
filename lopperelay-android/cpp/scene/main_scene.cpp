@@ -213,6 +213,11 @@ void MainScene::BindActions()
 
     // 发送输入框里的文字：安卓读不到系统剪贴板，这是手机端唯一的"主动发文字"入口
     onClick("#btn-send-text", [this](loppe::UIEventSystem::UIEvent&) { SendTypedText(); });
+
+    // 麦克风开关：交给 Java 申请权限 + 起 AudioRecord；真实开/关由 Java 回调 micState 更新外观
+    onClick("#switch-mic", [this](loppe::UIEventSystem::UIEvent&) {
+        RequestMicFromNative(!micOn_);
+    });
 }
 
 // 输入框 → 共享组所有已认证设备。走 ClipboardSync::SendText：不读系统剪贴板、
@@ -384,6 +389,8 @@ void MainScene::RebuildStream()
         jobs, entries, lopperelay::StreamFilter::All, &topKey);
     const std::string dsl = body.empty()
         ? std::string("text(class=\"stream-empty\", value=\"还没有传输记录\")") : body;
+    // 空历史不让历史区占一半高度（见 main.lui .stream-idle）
+    SetClassById("list-clip", "stream-idle", body.empty());
     if (dsl == lastStreamDsl_ && streamView_.valid()) return;
     lastStreamDsl_ = dsl;
     const bool newTop = (topKey != streamTopKey_);
@@ -770,6 +777,36 @@ void MainScene::SetClassById(const char* id, const char* cls, bool on)
     if (on) control->addClass(cls, true);
     else    control->removeClass(cls, true);
     if (auto* sched = scheduler()) sched->requestRepaint();
+}
+
+bool MainScene::StartMic()
+{
+    if (micOn_) return true;
+    auto* svc = groups_.defaultService();
+    if (!svc) return false;
+    micOn_ = svc->mic().BeginStream();
+    return micOn_;
+}
+
+void MainScene::PushMicFrame(const std::int16_t* pcm, std::size_t samples)
+{
+    if (!micOn_ || !pcm) return;
+    auto* svc = groups_.defaultService();
+    if (!svc) return;
+    svc->mic().PushFrame(reinterpret_cast<const char*>(pcm), samples * sizeof(std::int16_t));
+}
+
+void MainScene::StopMic()
+{
+    if (!micOn_) return;
+    if (auto* svc = groups_.defaultService()) svc->mic().EndStream();
+    micOn_ = false;
+}
+
+void MainScene::SetMicUi(bool on)
+{
+    SetClassById("switch-mic", "switch-on", on);
+    SetClassById("switch-mic", "switch-off", !on);
 }
 
 }  // namespace app

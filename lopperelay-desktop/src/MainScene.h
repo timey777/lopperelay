@@ -8,6 +8,7 @@
 #include "lopperelay_core.h"
 
 #include "context_menu.h"
+#include "mic_output.h"
 
 namespace loppe {
 
@@ -89,6 +90,7 @@ private:
     void RefreshTransfers();        // 左栏文件浏览 + 右栏动态流（进度在这里动）
     void RefreshClips();            // 右栏动态流（剪贴板变化）
     void RefreshSettings();         // 设置弹窗里的组列表 / 设备名
+    void AttachMicSinks();          // 把虚拟麦克风输出挂到每一组的 MicBridge
 
     bool RebuildRows();             // 返回是否真的重挂了（DSL 未变时是空操作）
     void RefreshDeviceHits();       // 命中矩形跟着卡片重取（挂载同步之后才有 bounds）
@@ -148,6 +150,7 @@ private:
     static bool AnyValid(const std::vector<ElementView>& views);
 
     lopperelay::LoppeRelayGroups groups_;
+    std::unique_ptr<lopperelay::transport::IMicSink> micOutput_;
     LaunchOptions       options_;
     IWindowHost*        windowHost_ = nullptr;
     std::vector<SelectedTarget> selectedTargets_;   // 设备卡多选（顺序无关）

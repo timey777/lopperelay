@@ -21,14 +21,17 @@ minimum_required 0.1
 project installer
 
 pkg = thirdparty/loppe/win-x64
+engine_inc = ../thirdparty/loppe-desktop-v1.0.0-preview.3/win-x64/include
 if os == linux {
     pkg = thirdparty/loppe/linux-x64
+    engine_inc = ../thirdparty/loppe-desktop-v1.0.0-preview.3/linux-x64/include
 }
 
 exe installer {
-    sources = [ main.cpp, resources.rc ]
-    include = [ thirdparty/selfx/include ]
+    sources = [ main.cpp, checkbox.cpp, resources.rc ]
+    include = [ thirdparty/selfx/include, ${engine_inc} ]
     optimize = 2
+    define   = [ LOPPE_STATIC ]
     flags    = [ -DNDEBUG ]
 
     if os == linux {

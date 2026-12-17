@@ -22,6 +22,7 @@
 #include "transport/clipboard_sync.h"
 #include "transport/file_receiver.h"
 #include "transport/file_sender.h"
+#include "transport/mic_bridge.h"
 #include "transport/transfer.h"
 #include "transport/transfer_selftest.h"
 #include "transport/transfer_service.h"

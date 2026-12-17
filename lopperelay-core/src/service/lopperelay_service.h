@@ -19,6 +19,7 @@
 #include "model/device_registry.h"
 #include "service/peer_source.h"
 #include "transport/clipboard_sync.h"
+#include "transport/mic_bridge.h"
 #include "transport/transfer_service.h"
 
 namespace lopperelay {
@@ -77,6 +78,7 @@ public:
 
     transport::TransferService& transfers() { return transfers_; }
     transport::ClipboardSync*   clipboard() { return clipboard_.get(); }
+    transport::MicBridge&       mic() { return mic_; }
 
     // 收件目录。要在 SignIn / Start 之前设；不设就用工作目录下的 LoppeRelay/。
     void SetInboxDir(const std::string& dir);
@@ -149,6 +151,7 @@ private:
     IPeerSource::UiPost           uiPost_;
 
     transport::TransferService                 transfers_;
+    transport::MicBridge                       mic_{&transfers_};
     std::unique_ptr<transport::ClipboardSync>  clipboard_;
     std::string                                inboxDir_;
     std::string                   groupId_;
