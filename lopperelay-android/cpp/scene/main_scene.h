@@ -37,6 +37,7 @@ private:
     void Refresh();
     void RebuildRows();
     void RebuildStream();   // 接收历史：和桌面右栏同一份 BuildUnifiedStreamDsl
+    void ResetStreamScrollTop();
     void RebuildFiles();
     void OpenInboxFile(std::size_t index);
     void DeleteInboxFile(const std::string& path);
@@ -87,6 +88,8 @@ private:
     std::vector<SelectedTarget> selectedTargets_;   // 设备卡多选
     std::string lastRowsDsl_;            // 同上：设备列表没变就不重挂
     std::string lastStreamDsl_;          // 同上：历史流没变就不重挂
+    std::string streamTopKey_;
+    int         streamScrollResetFrames_ = 0;
     std::string lastFilesDsl_;           // 上一次的列表签名：没变就不重挂
     long long lastScanMs_ = 0;           // 目录兜底重扫的时间点（onFrame 里节流）
     long long sendHintMs_ = 0;           // 发送结果的提示显示到什么时候（0 = 没提示）

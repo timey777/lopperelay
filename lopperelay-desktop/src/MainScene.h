@@ -94,6 +94,7 @@ private:
     void RefreshDeviceHits();       // 命中矩形跟着卡片重取（挂载同步之后才有 bounds）
     void RebuildFilePane();         // 左栏：收件目录浏览（一次生成、挂一次）
     void RebuildStream();           // 右栏：统一动态流（文件+文本+链接，按时间）
+    void ResetStreamScrollTop();
     std::string BuildRowsDsl() const;
 
     void BindWindowButtons();       // 标题栏按钮（无边框窗口唯一的出入口）
@@ -169,6 +170,8 @@ private:
     long long           lastDeviceProbeMs_ = 0;  // 设备带重绘节流（会话开/关没有回调通知）
     long long           searchBusyUntilMs_ = 0;  // "搜索中…"几时复原（0 = 没在忙）
     std::string         lastClipDsl_;
+    std::string         streamTopKey_;
+    int                 streamScrollResetFrames_ = 0;
     std::string         lastSettingsDsl_;
 
     // 左栏浏览：当前正在看的目录（默认=共享根），以及逐层浏览带来的两类行

@@ -189,6 +189,9 @@
     .clip-act-t { font-size: 10px; color: #5b8fb5; }
     .clip-act-del { margin-left: 5px; }
     .clip-act-del-t { font-size: 13px; color: #a8b0b8; }
+    .clip-act-cancel { margin-left: 5px; }
+    .clip-act-cancel:hover { background-color: #fdf3f0; }
+    .clip-act-cancel-t { font-size: 10px; color: #b4553f; }
     .thumb      { width: 132px; height: 56px; border-radius: 6px; margin-top: 6px;
                   background-color: #f1f6fa; border-width: 1px; border-color: #e4eaf0; }
     .thumb-t    { font-size: 10px; color: #a2aab2; }

@@ -510,12 +510,21 @@ std::vector<transport::TransferJob> LoppeRelayGroups::allJobs() const
             out.push_back(std::move(job));
         }
     }
-    // 新的在前：按开始时间倒序
-    std::sort(out.begin(), out.end(), [](const transport::TransferJob& a,
-                                         const transport::TransferJob& b) {
-        return a.startedMs > b.startedMs;
+    std::stable_sort(out.begin(), out.end(), [](const transport::TransferJob& a,
+                                                const transport::TransferJob& b) {
+        const long long ka = a.createdMs > 0 ? a.createdMs : a.startedMs;
+        const long long kb = b.createdMs > 0 ? b.createdMs : b.startedMs;
+        return ka > kb;
     });
     return out;
+}
+
+bool LoppeRelayGroups::CancelJob(const std::string& groupId, const std::string& jobId)
+{
+    LoppeRelayService* svc = service(groupId);
+    if (svc == nullptr || jobId.empty()) return false;
+    svc->transfers().Cancel(jobId);
+    return true;
 }
 
 transport::ClipboardSync* LoppeRelayGroups::clipboard() const

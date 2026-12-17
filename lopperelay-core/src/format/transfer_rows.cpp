@@ -161,21 +161,28 @@ std::string BuildGroupDsl(const char* label, const std::string& path, const char
 
 // ── 统一动态流 ──
 
-// 任务的时间：结束用结束时刻，没结束用开始时刻（都在毫秒域）
-long long StreamTimeOf(const transport::TransferJob& job)
+long long StreamOrderMs(const transport::TransferJob& job)
 {
-    const long long ms = job.finishedMs > 0 ? job.finishedMs : job.startedMs;
-    return ms / 1000;
+    if (job.createdMs > 0) return job.createdMs;
+    if (job.startedMs > 0) return job.startedMs;
+    return job.finishedMs;
+}
+
+long long StreamOrderMs(const transport::ClipEntry& entry)
+{
+    if (entry.timeMs > 0) return entry.timeMs;
+    return entry.timeSec * 1000;
 }
 
 std::string BuildUnifiedStreamDsl(const std::vector<transport::TransferJob>& jobs,
                                   const std::vector<transport::ClipEntry>& entries,
-                                  StreamFilter filter)
+                                  StreamFilter filter,
+                                  std::string* outTopKey)
 {
-    // 混排按时间：先把两类条目摊平成统一的时间戳列表，再一起排。
-    // 同一秒内保持插入顺序（stable + 原序号当次序键）。
+    if (outTopKey != nullptr) outTopKey->clear();
+
     struct StreamItem {
-        long long       timeSec = 0;
+        long long       orderMs = 0;
         bool            isFile  = false;
         std::size_t     idx     = 0;
     };
@@ -186,7 +193,7 @@ std::string BuildUnifiedStreamDsl(const std::vector<transport::TransferJob>& job
         const transport::TransferJob& job = jobs[i];
         if (job.state == transport::TransferState::Canceled) continue;  // 取消的不占位
         if (filter != StreamFilter::All && filter != StreamFilter::File) continue;
-        items.push_back(StreamItem{StreamTimeOf(job), true, i});
+        items.push_back(StreamItem{StreamOrderMs(job), true, i});
     }
     for (std::size_t i = 0; i < entries.size(); ++i) {
         const transport::ClipEntry& entry = entries[i];
@@ -194,13 +201,25 @@ std::string BuildUnifiedStreamDsl(const std::vector<transport::TransferJob>& job
         if (filter == StreamFilter::File) continue;
         if (filter == StreamFilter::Text && isLink) continue;
         if (filter == StreamFilter::Link && !isLink) continue;
-        items.push_back(StreamItem{entry.timeSec, false, i});
+        items.push_back(StreamItem{StreamOrderMs(entry), false, i});
     }
 
     std::stable_sort(items.begin(), items.end(),
                      [](const StreamItem& a, const StreamItem& b) {
-                         return a.timeSec > b.timeSec;   // 新的在前
+                         return a.orderMs > b.orderMs;   // 新的在前
                      });
+
+    if (outTopKey != nullptr && !items.empty()) {
+        const StreamItem& top = items.front();
+        if (top.isFile) {
+            *outTopKey = "f:" + jobs[top.idx].id;
+        } else {
+            const transport::ClipEntry& entry = entries[top.idx];
+            *outTopKey = "c:" + std::to_string(entry.timeMs) + ":" +
+                         std::to_string(entry.timeSec) + ":" + entry.fromName + ":" +
+                         std::to_string(entry.text.size()) + ":" + entry.text.substr(0, 32);
+        }
+    }
 
     std::string rows;
     for (const StreamItem& item : items) {
@@ -224,8 +243,14 @@ std::string BuildUnifiedStreamDsl(const std::vector<transport::TransferJob>& job
             rows += " · ";
             rows += EscapeDsl(StatusOf(job));
             rows += " · ";
-            rows += ClockOf(StreamTimeOf(job));
-            rows += "\") },";
+            rows += ClockOf(StreamOrderMs(job) / 1000);
+            rows += "\"), panel(class=\"fill\")";
+            if (job.active()) {
+                rows += ", panel(id=\"job-cancel-" + std::to_string(item.idx) +
+                        "\", class=\"clip-act clip-act-cancel\")"
+                        " { text(class=\"clip-act-cancel-t\", value=\"取消\") }";
+            }
+            rows += " },";
             // 第二行：文件名 · 大小
             rows += " text(class=\"ctext\", value=\"";
             rows += EscapeDsl(OneLine(job.fileName, kMaxNameChars));

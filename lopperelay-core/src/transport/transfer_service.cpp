@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
+#include <set>
 #include <utility>
 
 #include "util/path.h"
@@ -237,6 +238,14 @@ struct Worker {
         std::uint64_t offset = 0;
         if (!DecodeData(message, &id, &offset, &chunk)) return;
 
+        if (owner->IsJobCanceled(id)) {
+            if (abortedIncoming_.insert(id).second) {
+                receiver.Abort(id);
+                SendAbort(id, "接收方取消");
+            }
+            return;
+        }
+
         std::string reason;
         if (!receiver.Write(id, offset, chunk.data(), chunk.size(), &reason)) {
             receiver.Abort(id);
@@ -260,6 +269,14 @@ struct Worker {
         // DecodeEnd 把"没有摘要"写成全 0，接收端据此跳过校验
         for (int i = 0; i < 32; ++i) {
             if (digest[i] != 0) { hasDigest = true; break; }
+        }
+
+        if (owner->IsJobCanceled(id)) {
+            if (abortedIncoming_.insert(id).second) {
+                receiver.Abort(id);
+                SendAbort(id, "接收方取消");
+            }
+            return;
         }
 
         std::string finalPath;
@@ -303,6 +320,7 @@ struct Worker {
         }
         ackCv.notify_all();
         owner->MarkFailed(id, text);
+        owner->FlagCanceled(id);
     }
 
     void HandleClip(const std::string& message)
@@ -328,6 +346,7 @@ struct Worker {
     std::mutex                                          permitMu;
     std::condition_variable                             permitCv;
     std::map<std::string, std::pair<bool, std::string>> permits;
+    std::set<std::string>                               abortedIncoming_;
 };
 
 // ───────────────────────────── TransferService ─────────────────────────────
@@ -494,6 +513,7 @@ std::string TransferService::EnqueueLocked(const std::string& path, const std::s
     entry.job.path = path;
     entry.job.dir = TransferDir::Outgoing;
     entry.job.state = TransferState::Queued;
+    entry.job.createdMs = TransferJob::wallMs();
 
     std::error_code ec;
     entry.job.size = static_cast<std::uint64_t>(fs::file_size(util::PathFromUtf8(path), ec));
@@ -532,13 +552,10 @@ void TransferService::Cancel(const std::string& jobId)
 
         TransferJob& job = it->second.job;
         if (job.finished()) return;
-        if (job.state == TransferState::Queued) {
-            // 还没轮到它：直接标取消，写线程取到时会跳过
-            job.state = TransferState::Canceled;
-            job.finishedMs = TransferJob::nowMs();
-        } else if (it->second.cancel) {
-            it->second.cancel->store(true);  // 写线程在下一个 64 KiB 处停
-        }
+        job.state = TransferState::Canceled;
+        job.error = "已取消";
+        job.finishedMs = TransferJob::nowMs();
+        if (it->second.cancel) it->second.cancel->store(true);
     }
     Notify(true);
 }
@@ -639,6 +656,7 @@ void TransferService::MarkDone(const std::string& jobId, const std::string& fina
         auto it = jobs_.find(jobId);
         if (it == jobs_.end()) return;
         TransferJob& job = it->second.job;
+        if (job.finished()) return;
         job.state = TransferState::Done;
         job.done = job.size;
         job.finishedMs = TransferJob::nowMs();
@@ -655,7 +673,7 @@ void TransferService::MarkFailed(const std::string& jobId, const std::string& er
         auto it = jobs_.find(jobId);
         if (it == jobs_.end()) return;
         TransferJob& job = it->second.job;
-        if (job.state == TransferState::Done) return;  // 已经成功的不再降级
+        if (job.finished()) return;
         job.state = TransferState::Failed;
         job.error = error;
         job.finishedMs = TransferJob::nowMs();
@@ -670,11 +688,27 @@ void TransferService::MarkCanceled(const std::string& jobId)
         auto it = jobs_.find(jobId);
         if (it == jobs_.end()) return;
         TransferJob& job = it->second.job;
+        if (job.finished()) return;
         job.state = TransferState::Canceled;
         job.error = "已取消";
         job.finishedMs = TransferJob::nowMs();
     }
     Notify(true);
+}
+
+bool TransferService::IsJobCanceled(const std::string& jobId) const
+{
+    std::lock_guard<std::mutex> lock(mu_);
+    auto it = jobs_.find(jobId);
+    return it != jobs_.end() && it->second.job.state == TransferState::Canceled;
+}
+
+void TransferService::FlagCanceled(const std::string& jobId)
+{
+    std::lock_guard<std::mutex> lock(mu_);
+    auto it = jobs_.find(jobId);
+    if (it == jobs_.end()) return;
+    if (it->second.cancel) it->second.cancel->store(true);
 }
 
 void TransferService::AddIncoming(const FileOffer& offer, const std::string& peerId,
@@ -688,6 +722,7 @@ void TransferService::AddIncoming(const FileOffer& offer, const std::string& pee
             job.state = TransferState::Sending;
             job.done = 0;
             job.size = offer.size;
+            job.createdMs = TransferJob::wallMs();
             job.startedMs = TransferJob::nowMs();
             job.finishedMs = 0;
             job.error.clear();
@@ -702,6 +737,7 @@ void TransferService::AddIncoming(const FileOffer& offer, const std::string& pee
             entry.job.size = offer.size;
             entry.job.dir = TransferDir::Incoming;
             entry.job.state = TransferState::Sending;
+            entry.job.createdMs = TransferJob::wallMs();
             entry.job.startedMs = TransferJob::nowMs();
             entry.cancel = std::make_shared<std::atomic<bool>>(false);
             jobs_[offer.id] = entry;

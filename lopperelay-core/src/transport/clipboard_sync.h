@@ -34,6 +34,7 @@ struct ClipEntry {
     std::string fromName;    // "本机" 或设备名
     bool        local = true;
     long long   timeSec = 0;
+    long long   timeMs = 0;
 };
 
 class ClipboardHistory {

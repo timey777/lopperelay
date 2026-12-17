@@ -378,12 +378,16 @@ void MainScene::RebuildStream()
 {
     std::vector<lopperelay::transport::ClipEntry> entries;
     if (auto* clip = groups_.clipboard()) entries = clip->history().entries();
+    const std::vector<lopperelay::transport::TransferJob> jobs = groups_.allJobs();
+    std::string topKey;
     const std::string body = lopperelay::BuildUnifiedStreamDsl(
-        groups_.allJobs(), entries, lopperelay::StreamFilter::All);
+        jobs, entries, lopperelay::StreamFilter::All, &topKey);
     const std::string dsl = body.empty()
         ? std::string("text(class=\"stream-empty\", value=\"还没有传输记录\")") : body;
     if (dsl == lastStreamDsl_ && streamView_.valid()) return;
     lastStreamDsl_ = dsl;
+    const bool newTop = (topKey != streamTopKey_);
+    streamTopKey_ = topKey;
 
     streamView_.remove();
     streamView_ = loppe::ElementView();
@@ -393,6 +397,24 @@ void MainScene::RebuildStream()
     if (!snippet.hasContent()) return;
     streamView_ = loppe::ComponentInstantiator::SpawnElementViewUnderId(
         this, "list-clip", snippet, getDocumentRuntime());
+    if (newTop) {
+        streamScrollResetFrames_ = 2;
+        ResetStreamScrollTop();
+    }
+
+    for (std::size_t i = 0; i < jobs.size(); ++i) {
+        if (!jobs[i].active()) continue;
+        const std::string groupId = jobs[i].groupId;
+        const std::string jobId = jobs[i].id;
+        onClick("#job-cancel-" + std::to_string(i),
+                [this, groupId, jobId](loppe::UIEventSystem::UIEvent& ev) {
+            ev.stopPropagation = true;
+            loppe::UiDispatcher::instance().post([this, groupId, jobId] {
+                groups_.CancelJob(groupId, jobId);
+                RebuildStream();
+            });
+        });
+    }
 
     // 剪贴板行的按钮跟着块一起销毁重建：挂载之后按 entries() 下标重绑。
     // 安卓的 ClipboardSync 是 NullClipboard，CopyToClipboard 恒 false——
@@ -415,6 +437,16 @@ void MainScene::RebuildStream()
             });
         });
     }
+}
+
+void MainScene::ResetStreamScrollTop()
+{
+    loppe::ControlManager* manager = getControlManager();
+    if (manager == nullptr) return;
+    auto control = manager->findControlById("list-clip");
+    if (!control) return;
+    control->setScroll(0.0f, 0.0f);
+    control->invalidate();
 }
 
 
@@ -493,6 +525,11 @@ void MainScene::StartLongPress(int index, int pointerId)
 void MainScene::onFrame()
 {
     const long long now = NowMs();
+
+    if (streamScrollResetFrames_ > 0) {
+        --streamScrollResetFrames_;
+        ResetStreamScrollTop();
+    }
 
     // 发送结果的提示到时自己消失（不占着地方）：只改显隐，不重挂任何块
     if (sendHintMs_ != 0 && now >= sendHintMs_) {

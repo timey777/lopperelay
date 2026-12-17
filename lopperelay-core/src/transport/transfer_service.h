@@ -138,6 +138,8 @@ private:
     void MarkDone(const std::string& jobId, const std::string& finalPath);
     void MarkFailed(const std::string& jobId, const std::string& error);
     void MarkCanceled(const std::string& jobId);
+    bool IsJobCanceled(const std::string& jobId) const;
+    void FlagCanceled(const std::string& jobId);
     void AddIncoming(const FileOffer& offer, const std::string& peerId,
                      const std::string& peerName);
 

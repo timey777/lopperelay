@@ -14,6 +14,12 @@ long long TransferJob::nowMs()
     return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
 }
 
+long long TransferJob::wallMs()
+{
+    using namespace std::chrono;
+    return duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
+}
+
 std::string FormatBytes(std::uint64_t bytes)
 {
     char buf[64];

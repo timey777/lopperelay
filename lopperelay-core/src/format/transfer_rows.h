@@ -68,11 +68,14 @@ std::string BuildGroupDsl(const char* label, const std::string& path, const char
 
 // 统一动态流：文件任务（发出+收到）和剪贴板条目按时间混排，新的在前。
 // filter 选要哪一类；筛完没有条目返回空串（由调用方给"暂无记录"占位）。
+// 活动（等待/传输/校验）文件行带取消按钮 id=job-cancel-N，N 是 jobs 下标。
+// outTopKey 非空时带回当前首行的稳定签名（空流为空串），供界面判断是否滚回顶部。
 // class 契约：clip / ckind / ckind-t / cbody / ctop / ctop-t / ctext
 //             bar / seg / seg-on / seg-fail（文件行传输中带进度条）
 enum class StreamFilter { All, Text, Link, File };
 std::string BuildUnifiedStreamDsl(const std::vector<transport::TransferJob>& jobs,
                                   const std::vector<transport::ClipEntry>& entries,
-                                  StreamFilter filter);
+                                  StreamFilter filter,
+                                  std::string* outTopKey = nullptr);
 
 }  // namespace lopperelay

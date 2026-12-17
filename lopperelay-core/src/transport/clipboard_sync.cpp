@@ -14,6 +14,15 @@ namespace {
 //   老 GNOME：x-special/gnome-copied-files\ncopy\nfile:///...
 //   有的只给纯 file:// 列表
 // 这些都不是用户在"复制文字"，识别出来直接跳过（文件本身由 ReadFiles 那条路处理）。
+void StampNow(ClipEntry* entry)
+{
+    using namespace std::chrono;
+    const long long ms =
+        duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
+    entry->timeMs = ms;
+    entry->timeSec = ms / 1000;
+}
+
 bool IsFileClipboardText(const std::string& text)
 {
     if (text.rfind("x-special/nautilus-clipboard", 0) == 0) return true;
@@ -195,7 +204,7 @@ void ClipboardSync::PollLocal()
     entry.text = text;
     entry.fromName = "本机";
     entry.local = true;
-    entry.timeSec = static_cast<long long>(std::time(nullptr));
+    StampNow(&entry);
     history_.Add(entry);
 
     // 首帧读到的是「启动前就在剪贴板里的内容」：记历史，但不替用户广播给对端
@@ -240,7 +249,7 @@ int ClipboardSync::SendText(const std::string& text)
     entry.text = text;
     entry.fromName = "本机";
     entry.local = true;
-    entry.timeSec = static_cast<long long>(std::time(nullptr));
+    StampNow(&entry);
     history_.Add(entry);
 
     if (transfers_ == nullptr) return 0;
@@ -284,7 +293,7 @@ void ClipboardSync::ApplyRemote(const ClipMessage& clip, const std::string& from
     entry.text = clip.text;
     entry.fromName = fromName;
     entry.local = false;
-    entry.timeSec = static_cast<long long>(std::time(nullptr));
+    StampNow(&entry);
     history_.Add(entry);
 }
 

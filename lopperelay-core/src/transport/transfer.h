@@ -37,6 +37,7 @@ struct TransferJob {
     TransferState state = TransferState::Queued;
     TransferDir   dir = TransferDir::Outgoing;
     std::string   error;
+    long long     createdMs  = 0;
     long long     startedMs  = 0;
     long long     finishedMs = 0;
 
@@ -79,6 +80,7 @@ struct TransferJob {
     }
 
     static long long nowMs();
+    static long long wallMs();
 };
 
 // "2.4 MB" 这种人类能读的大小

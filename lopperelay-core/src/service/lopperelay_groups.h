@@ -110,6 +110,8 @@ public:
     // 所有组的任务汇总，每条已带上 groupId / groupName。
     std::vector<transport::TransferJob> allJobs() const;
 
+    bool CancelJob(const std::string& groupId, const std::string& jobId);
+
     // 剪贴板：默认组那一份（本机历史 + 写系统剪贴板）。没有组时返回 nullptr。
     // 该组参不参与跨设备同步由 clipboardEnabled 决定，与「能不能复制」无关。
     transport::ClipboardSync* clipboard() const;

@@ -581,6 +581,70 @@ bool TestRowRouting(std::string* report)
         return Fail(report, "剪贴板长文本被截断");
     if (longDsl.find("\\n第二行 \\\"quoted\\\" C:\\\\tmp\\t尾") == std::string::npos)
         return Fail(report, "剪贴板换行/引号/反斜杠转义不对");
+
+    transport::TransferJob newerFile;
+    newerFile.id = "j-wall";
+    newerFile.dir = transport::TransferDir::Outgoing;
+    newerFile.state = transport::TransferState::Queued;
+    newerFile.fileName = "newer.bin";
+    newerFile.size = 10;
+    newerFile.createdMs = 1700000005000;
+    transport::ClipEntry olderClip;
+    olderClip.kind = ClipKind::Text;
+    olderClip.fromName = "pc";
+    olderClip.text = "older-clip";
+    olderClip.timeSec = 1700000004;
+    olderClip.timeMs = 1700000004000;
+    std::string topKey;
+    const std::string ordered = BuildUnifiedStreamDsl(
+        {newerFile}, {olderClip}, StreamFilter::All, &topKey);
+    const std::size_t filePos = ordered.find("newer.bin");
+    const std::size_t clipPos = ordered.find("older-clip");
+    if (filePos == std::string::npos || clipPos == std::string::npos || filePos > clipPos)
+        return Fail(report, "文件与剪贴板没按同一时钟的新旧排序");
+    if (topKey != "f:j-wall") return Fail(report, "首行签名不是最新的文件任务");
+    if (ordered.find("job-cancel-0") == std::string::npos)
+        return Fail(report, "等待中的文件行没有取消入口");
+
+    transport::ClipEntry newerClip = olderClip;
+    newerClip.text = "newer-clip";
+    newerClip.timeSec = 1700000006;
+    newerClip.timeMs = 1700000006000;
+    const std::string clipTop = BuildUnifiedStreamDsl(
+        {newerFile}, {newerClip, olderClip}, StreamFilter::All, &topKey);
+    if (clipTop.find("newer-clip") > clipTop.find("newer.bin"))
+        return Fail(report, "较新的剪贴板条目没排在文件上面");
+    if (topKey.rfind("c:", 0) != 0) return Fail(report, "首行签名不是最新的剪贴板条目");
+
+    transport::TransferJob doneFile = newerFile;
+    doneFile.id = "j-done";
+    doneFile.state = transport::TransferState::Done;
+    const std::string doneDsl = BuildUnifiedStreamDsl(
+        {doneFile}, {}, StreamFilter::All);
+    if (doneDsl.find("job-cancel-") != std::string::npos)
+        return Fail(report, "已完成的任务还显示取消入口");
+    return true;
+}
+
+bool TestQueuedCancel(std::string* report)
+{
+    const std::string dir = MakeTempDir("cancel");
+    const fs::path root = util::PathFromUtf8(dir);
+    if (!WritePatternFile(util::PathToUtf8(root / "wait.bin"), 32)) {
+        return Fail(report, "写取消测试文件失败");
+    }
+
+    TransferService service;
+    const std::string id = service.Enqueue(util::PathToUtf8(root / "wait.bin"),
+                                           "peer-offline", "设备");
+    if (id.empty()) return Fail(report, "排队取消测试入队失败");
+    service.Cancel(id);
+    const auto jobs = service.jobs();
+    if (jobs.empty() || jobs.front().state != transport::TransferState::Canceled) {
+        return Fail(report, "等待中的任务取消后状态不是已取消");
+    }
+    std::error_code ec;
+    fs::remove_all(root, ec);
     return true;
 }
 
@@ -598,6 +662,7 @@ bool RunTransferSelfTest(std::string* report)
     if (!TestManualClip(report)) return false;
     if (!TestManualClipEndToEnd(report)) return false;
     if (!TestRowRouting(report)) return false;
+    if (!TestQueuedCancel(report)) return false;
     if (!TestEndToEnd(report)) return false;
     if (!TestDirectoryEndToEnd(report)) return false;
     return true;

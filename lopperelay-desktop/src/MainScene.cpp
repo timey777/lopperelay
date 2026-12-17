@@ -643,11 +643,15 @@ void AppMainScene::RebuildStream()
     std::vector<lopperelay::transport::ClipEntry> entries;
     if (auto* clip = groups_.clipboard()) entries = clip->history().entries();
 
-    const std::string dsl = lopperelay::BuildUnifiedStreamDsl(jobs, entries, streamFilter_);
+    std::string topKey;
+    const std::string dsl =
+        lopperelay::BuildUnifiedStreamDsl(jobs, entries, streamFilter_, &topKey);
     const std::string body =
         dsl.empty() ? std::string("text(class=\"rmeta\", value=\"暂无记录\")") : dsl;
     if (body == lastClipDsl_ && AnyValid(clipView_)) return;
     lastClipDsl_ = body;
+    const bool newTop = (topKey != streamTopKey_);
+    streamTopKey_ = topKey;
 
     RemoveAll(clipView_);
     LoppeParser parser;
@@ -655,6 +659,24 @@ void AppMainScene::RebuildStream()
     if (!snippet.hasContent()) return;
     clipView_ = ComponentInstantiator::SpawnElementViewsUnderId(
         this, "list-clip", snippet, getDocumentRuntime());
+    if (newTop) {
+        streamScrollResetFrames_ = 2;
+        ResetStreamScrollTop();
+    }
+
+    // 文件行的取消按钮：活动任务才生成，按 jobs 下标绑定到 groupId + jobId。
+    for (std::size_t i = 0; i < jobs.size(); ++i) {
+        if (!jobs[i].active()) continue;
+        const std::string groupId = jobs[i].groupId;
+        const std::string jobId = jobs[i].id;
+        onClick("#job-cancel-" + std::to_string(i),
+                [this, groupId, jobId](UIEventSystem::UIEvent& ev) {
+            ev.stopPropagation = true;
+            UiDispatcher::instance().post([this, groupId, jobId] {
+                groups_.CancelJob(groupId, jobId);
+            });
+        });
+    }
 
     // 每条剪贴板行的 id 后缀就是 entries() 下标（见 BuildUnifiedStreamDsl）。
     // bind 是 Replace 语义：重建后重绑同一 selector 不会叠加 handler。
@@ -702,9 +724,24 @@ void AppMainScene::TickFiles()
         if (RebuildRows()) RefreshDeviceHits();
     }
 
+    if (streamScrollResetFrames_ > 0) {
+        --streamScrollResetFrames_;
+        ResetStreamScrollTop();
+    }
+
     if (now - lastFilesProbeMs_ < 2000) return;
     lastFilesProbeMs_ = now;
     RebuildFilePane();
+}
+
+void AppMainScene::ResetStreamScrollTop()
+{
+    ControlManager* manager = getControlManager();
+    if (manager == nullptr) return;
+    auto control = manager->findControlById("list-clip");
+    if (!control) return;
+    control->setScroll(0.0f, 0.0f);
+    control->invalidate();
 }
 
 // ─────────────────────────── 事件绑定 ───────────────────────────
