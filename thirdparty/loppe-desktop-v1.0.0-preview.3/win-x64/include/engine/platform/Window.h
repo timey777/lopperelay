@@ -71,6 +71,9 @@ public:
     // 现查物理指针状态（位置 / 按键 / 捕获归属）。sampled=false 时其余字段不可用。
     static loppe::PointerState pointerState(GLFWwindow* win);
 
+    // 是否应接收指针输入与对账：窗口可见、未最小化，且为系统前台窗口。
+    static bool isPointerTarget(GLFWwindow* win);
+
     // 按下时夺取系统捕获；抬起时只释放本窗口持有的捕获。
     static void updatePointerCapture(GLFWwindow* win, int button, int action);
 

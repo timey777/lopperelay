@@ -50,7 +50,7 @@ void SetSkipped()
     RegCloseKey(key);
 }
 
-// 只认 VB-CABLE 自己的 "CABLE Input"：它对应一个随时可录的 "CABLE Output" 虚拟麦克风，
+// 只认 VB-CABLE 自己的 "CABLE Input"：它对应一个随时可录的 "LoppeRelay Output" 虚拟麦克风（随包 INF 改的显示名），
 // 不依赖别的软件在跑。VoiceMeeter 的输入端不算——它的输出要靠 Voicemeeter 混音台
 // 正在运行且手动路由到 B1 才出声，没开混音台时写进去等于扔进黑洞。
 bool HasCableDevice()
@@ -148,7 +148,7 @@ bool RunSetup(std::string* error, bool quiet, bool* ran)
     if (!quiet) {
         MessageBoxW(nullptr,
                     L"VB-CABLE 安装程序已结束。请重启电脑，然后在会议软件里把麦克风选为 "
-                    L"\"CABLE Output (VB-Audio Virtual Cable)\"。",
+                    L"\"LoppeRelay Output (VB-Audio Virtual Cable)\"。",
                     L"需要重启", MB_OK | MB_ICONINFORMATION);
     }
     return true;

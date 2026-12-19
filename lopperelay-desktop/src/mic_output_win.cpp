@@ -70,7 +70,7 @@ public:
             return false;
         }
 
-        // 选输出端点：优先 VB-CABLE 的 "CABLE Input"（专用虚拟麦克风，录 "CABLE Output" 就是它）；
+        // 选输出端点：优先 VB-CABLE 的 "CABLE Input"（专用虚拟麦克风，录 "LoppeRelay Output" 就是它）；
         // 没有才退回 VoiceMeeter 的输入（要求 Voicemeeter 混音台正在运行且路由到 B1，
         // 单纯装了驱动但没开混音台是收不到声音的——所以驱动检测只认 CABLE Input）。
         IMMDevice* chosen = nullptr;
